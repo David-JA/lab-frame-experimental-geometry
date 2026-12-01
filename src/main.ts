@@ -98,10 +98,17 @@ function render(){
   byId('selected-caption').textContent='当前：'+byId('selected-device-name').textContent;
   byId('model-identity').textContent=(c.assembly.description?'粗测与示意配置':c.devices.devices.some(d=>d.provenance==='synthetic')?'合成配置':'来源配置')+' · 未实物标定';
   for(const id of ['key-alignment','key-phi','key-theta'])byId(id).textContent='—';byId('target-summary').textContent='';
-  const sample=c.devices.devices.find(d=>diffraction?d.id===diffraction.sample_id:!!d.crystal),rotary=c.devices.devices.find(d=>d.type==='rotary'),theta=c.devices.devices.find(d=>d.type==='theta'),hex=c.devices.devices.find(d=>d.type==='hexapod');
+  const sample=c.devices.devices.find(d=>diffraction?d.id===diffraction.sample_id:!!d.crystal);
   const lines=['LAB：位置 mm / 角度 °','revision: '+scene.revision];
   if(c.assembly.description)lines.push(c.assembly.description);
   if(sample){
+    const frames=new Map(c.assembly.frames.map(frame=>[frame.id,frame]));
+    const mountingFrames=new Set<string>();
+    for(let frame=frames.get(sample.output_frame);frame;frame=frames.get(frame.parent))mountingFrames.add(frame.id);
+    const mountedOn=c.devices.devices.filter(device=>mountingFrames.has(device.output_frame));
+    const rotary=mountedOn.find(device=>device.type==='rotary');
+    const theta=mountedOn.find(device=>device.type==='theta');
+    const hex=mountedOn.find(device=>device.type==='hexapod');
     const s=c.experiment_state.samples[sample.id],center=scene.get_sample_point(sample.id,'center'),target=scene.get_sample_point(sample.id,'target'),d=scene.get_crystal_direction(sample.id,s.target_indices,s.direction_type).vector;
     lines.push('样品中心：'+xyz(center.position),'目标点：'+xyz(target.position),'有向目标：'+xyz(d));
     lines.push('目标点相对光束高度：'+fmt(target.position[1]-c.assembly.beam.point_mm[1])+' mm');

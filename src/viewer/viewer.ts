@@ -105,6 +105,21 @@ export class GeometryViewer {
     this.controls.target.copy(center);this.camera.position.copy(center).addScaledVector(approach.normalize(),distance);
     this.controls.update();
   }
+  #viewDistance(center:THREE.Vector3,approach:THREE.Vector3,bounds:THREE.Box3[]){
+    const outward=approach.clone().normalize();
+    const right=new THREE.Vector3().crossVectors(this.camera.up,outward).normalize();
+    const up=new THREE.Vector3().crossVectors(outward,right);
+    const vertical=Math.tan(THREE.MathUtils.degToRad(this.camera.getEffectiveFOV()/2)),horizontal=vertical*this.camera.aspect;
+    let distance=0;
+    // Each corner must have enough depth for both its horizontal and vertical displacement.
+    for(const {min,max} of bounds)
+      for(const x of [min.x,max.x])for(const y of [min.y,max.y])for(const z of [min.z,max.z]){
+        const offset=new THREE.Vector3(x,y,z).sub(center);
+        const depth=Math.max(this.camera.near,Math.abs(offset.dot(right))/horizontal,Math.abs(offset.dot(up))/vertical);
+        distance=Math.max(distance,offset.dot(outward)+depth);
+      }
+    return distance;
+  }
   #setIlluminationView(active:boolean){
     this.#illuminationView=active;
     const showAnnotations=!active||!!this.#policy?.diagnostics;
@@ -135,13 +150,24 @@ export class GeometryViewer {
       approach.z=.22;
     }
     this.#setIlluminationView(true);
+    // Frame the beam at the sample depth, rather than fitting its full line toward the detector.
+    const beamSection=new THREE.Box3(
+      new THREE.Vector3(beam[0]-width/2,beam[1]-height/2,z),
+      new THREE.Vector3(beam[0]+width/2,beam[1]+height/2,z),
+    );
+    const combined=bounds.clone().union(beamSection);
     if(preset){
-      this.#placeCamera(center,ILLUMINATION_DISTANCE_MM,approach);
+      const targets=[bounds,beamSection];
+      if(this.#viewDistance(center,approach,targets)<=ILLUMINATION_DISTANCE_MM){
+        this.#placeCamera(center,ILLUMINATION_DISTANCE_MM,approach);
+      }else{
+        const recentered=combined.getCenter(new THREE.Vector3());
+        const needed=this.#viewDistance(recentered,approach,targets);
+        this.#placeCamera(recentered,needed>ILLUMINATION_DISTANCE_MM?needed*1.12:ILLUMINATION_DISTANCE_MM,approach);
+      }
       return;
     }
-    bounds.expandByPoint(new THREE.Vector3(beam[0]-width/2,beam[1]-height/2,z));
-    bounds.expandByPoint(new THREE.Vector3(beam[0]+width/2,beam[1]+height/2,z));
-    const sphere=bounds.getBoundingSphere(new THREE.Sphere());
+    const sphere=combined.getBoundingSphere(new THREE.Sphere());
     this.#fitCamera(sphere.center,Math.max(sphere.radius,2),approach);
   }
   focus_apparatus(){

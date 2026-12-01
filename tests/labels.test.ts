@@ -321,9 +321,34 @@ describe('viewer display integration',()=>{
     viewer.focus_illumination();
     const camera=viewer.camera,approach=camera.position.clone().sub(viewer.controls.target);
     expect(approach.x).toBeCloseTo(0,8);
+    expect(approach.length()).toBeCloseTo(140,6);
+    expect(viewer.controls.target.distanceTo(new Vector3(x,y,z))).toBeLessThan(1e-8);
     const sampleEdge=new Vector3(x-.96,y,z).project(camera);
     const beamEdge=new Vector3(.1,y,z).project(camera);
     expect((sampleEdge.x-beamEdge.x)*host.clientWidth/2).toBeGreaterThan(10);
+  });
+  it.each([
+    {name:'vertical travel limit',width:1062,height:756,joint:'z_stage.z',value:100,widen:false},
+    {name:'horizontal offset in a narrow viewport',width:280,height:640,joint:'xy.x',value:100,widen:true},
+  ])('keeps both sample and beam in the illumination close-up at $name',({width,height,joint,value,widen})=>{
+    host.clientWidth=width;host.clientHeight=height;
+    const geometry=load_scene(lab_height_config());geometry.set_joint_value(joint,value);
+    viewer=new GeometryViewer(host as unknown as HTMLElement);viewer.update(geometry);
+    let sample:Mesh|undefined;
+    viewer.scene.traverse(o=>{if(o instanceof Mesh&&o.userData.deviceId==='sample')sample=o;});
+    const sampleBounds=new Box3().setFromObject(sample!);
+    const sampleCenter=sampleBounds.getCenter(new Vector3()),beamSection=new Box3().setFromObject(viewer.scene.getObjectByName('incident-beam')!);
+    beamSection.min.z=beamSection.max.z=sampleCenter.z;
+
+    viewer.focus_illumination();
+    const {camera,controls}=viewer,distance=camera.position.distanceTo(controls.target);
+    expect(controls.target.distanceTo(sampleCenter)).toBeGreaterThan(0);
+    if(widen)expect(distance).toBeGreaterThan(140);else expect(distance).toBeCloseTo(140,6);
+    for(const {min,max} of [sampleBounds,beamSection])
+      for(const x of [min.x,max.x])for(const y of [min.y,max.y])for(const z of [min.z,max.z]){
+        const p=new Vector3(x,y,z).project(camera);
+        expect(Math.max(Math.abs(p.x),Math.abs(p.y),Math.abs(p.z))).toBeLessThan(1);
+      }
   });
   it('keeps the 100 mm XY base centered under its moving 80 mm top and binds each motor to its housing',()=>{
     const geometry=load_scene(lab_height_config()),before=geometry.save_state();viewer=new GeometryViewer(host as unknown as HTMLElement);viewer.update(geometry);

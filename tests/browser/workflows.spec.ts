@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { Buffer } from 'node:buffer';
+import type { SceneConfig } from '../../src/core';
 const state=async(page:Page)=>JSON.parse((await page.locator('#readout').getAttribute('data-state'))!);
 const diagnostics=async(page:Page)=>JSON.parse((await page.locator('#diagnostics').getAttribute('data-diagnostics'))!);
 async function closeTools(page:Page){if(await page.locator('#workspace-drawer').evaluate(el=>(el as HTMLDialogElement).open))await page.locator('#close-drawer').click();}
@@ -54,6 +55,45 @@ async function checkLabels(page:Page){
     }).toBe(true);
   }
 }
+test('Active sample uses the axes of its own mounting branch for eccentricity',async({page})=>{
+  await page.goto('http://127.0.0.1:4173/');
+  const config:SceneConfig=(await state(page)).snapshot;
+  for(const id of ['P0','P1','P2','S']){
+    const frame=structuredClone(config.assembly.frames.find(f=>f.id===id)!);
+    frame.id=id+'2';
+    if(id==='P0')frame.mount.position_mm[0]+=45;
+    else frame.parent+='2';
+    if(frame.motion.kind==='revolute')frame.motion.joint='theta2.angle';
+    if(frame.motion.kind==='xy_translation')frame.motion.joints=['xy2.x','xy2.y'];
+    config.assembly.frames.push(frame);
+  }
+  for(const id of ['theta.angle','xy.x','xy.y']){
+    const joint=structuredClone(config.assembly.joints.find(j=>j.id===id)!);
+    joint.id=id.replace('.','2.');
+    config.assembly.joints.push(joint);
+    config.experiment_state.joints[joint.id]=0;
+  }
+  for(const id of ['theta','xy','sample']){
+    const device=structuredClone(config.devices.devices.find(d=>d.id===id)!);
+    device.id+='2';device.output_frame+='2';
+    if(device.integrated_into)device.integrated_into+='2';
+    if(device.crystal)device.crystal.frame+='2';
+    config.devices.devices.push(device);
+  }
+  config.experiment_state.samples.sample2=structuredClone(config.experiment_state.samples.sample);
+  config.diffraction!.sample_id='sample2';
+  await applyConfig(page,config);
+  await expect(page.locator('#key-phi')).toHaveText('45 mm');
+  await expect(page.locator('#key-theta')).toHaveText('0 mm');
+  config.experiment_state.joints['xy2.x']=3;
+  await applyConfig(page,config);
+  await expect(page.locator('#key-theta')).toHaveText('3 mm');
+  config.diffraction!.sample_id='sample';
+  await applyConfig(page,config);
+  await expect(page.locator('#key-phi')).toHaveText('0 mm');
+  await expect(page.locator('#key-theta')).toHaveText('0 mm');
+});
+
 test('V04/V05/V12: eccentricity → centering → nested theta, actual render matrices',async({page})=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
   await page.goto('http://127.0.0.1:4173/?example=synthetic');await expect(page.locator('#readout')).toContainText('样品中心：0, 200, 0');

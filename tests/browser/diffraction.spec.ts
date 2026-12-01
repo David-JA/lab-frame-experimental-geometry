@@ -78,8 +78,8 @@ test('DP07–DP09: live diffraction, scene parameters, no illumination, restore 
   await page.locator('#open-diffraction').click();await expect(panel).toBeVisible();
   await expect(page.locator('#dp-diameter')).toHaveValue('0.1');
   await expect(page.locator('#dp-cell-a')).toHaveValue('3.59033485');
-  await expect(panel).toHaveAttribute('data-illumination','outside');
-  await expect(page.locator('#dp-light-info')).toContainText('高度 -2 mm');
+  await expect(panel).toHaveAttribute('data-illumination','lit');
+  await expect(page.locator('#dp-light-info')).toContainText('高度 0 mm');
   await page.locator('#dp-demo').evaluate(el=>(el.closest('details') as HTMLDetailsElement).open=true);
   await page.locator('#dp-demo').click();
   await expect(panel).toHaveAttribute('data-illumination','lit');
@@ -224,8 +224,6 @@ test('Online KaTeX renders formulas, units and reflection details without changi
   page.on('requestfailed',request=>{if(request.url().includes('/katex@'))failed.push(request.url());});
   await page.goto('http://127.0.0.1:4173/');await page.locator('#open-diffraction').click();
   const panel=page.locator('#diffraction-panel');await expect(panel).toHaveAttribute('data-math-status','ready',{timeout:30000});
-  await page.locator('.device-tree-row[data-device="hexapod"]').click();
-  await page.locator('[data-joint="hexapod.y"]').fill('22.5');await page.locator('[data-joint="hexapod.y"]').press('Tab');
   await page.locator('#dp-advanced').evaluate(el=>(el as HTMLDetailsElement).open=true);
   await expect(page.locator('#dp-cell-note .katex')).toHaveCount(1);
   await expect(page.locator('#dp-cell-note annotation')).toHaveText(String.raw`d=\dfrac{a}{\sqrt{h^2+k^2+l^2}}`);
@@ -247,19 +245,23 @@ test('Online KaTeX renders formulas, units and reflection details without changi
   await page.screenshot({path:'artifacts/diffraction-katex-mobile.png',fullPage:true});
 });
 
-test('Diffraction reset restores defaults while preserving apparatus motion and crystal orientation',async({page})=>{
+test('Diffraction reset restores defaults and compensates sample height while preserving other apparatus motion and crystal orientation',async({page})=>{
   await page.goto('http://127.0.0.1:4173/');await page.locator('#open-diffraction').click();
   const current=()=>page.locator('#readout').evaluate(el=>JSON.parse((el as HTMLElement).dataset.state!).snapshot);
   const baseline=await current(),custom=structuredClone(baseline);
   custom.experiment_state.joints['rotary.phi']=-90;custom.experiment_state.samples.sample.orientation_quaternion_xyzw=[0,0,Math.sin(0.1),Math.cos(0.1)];
+  custom.experiment_state.joints['z_stage.z']=199.5;
+  custom.assembly.frames.find((f:{id:string})=>f.id==='S').mount.position_mm[2]=2;
   custom.devices.devices.find((d:{id:string})=>d.id==='sample').crystal.cell={a:4,b:4.2,c:4.3,alpha_deg:90,beta_deg:90,gamma_deg:90};
   Object.assign(custom.diffraction,{energy_keV:110,spot_diameter_invA:0.02,reflection_model:'primitive',show_hkl:false,hkl_limit:5,beam_size_mm:[0.5,0.7],sample_shape:{kind:'box',size_mm:[2,3,4]}});
   await page.locator('#open-config').click();await page.locator('#json-settings > summary').click();await page.locator('#config').fill(JSON.stringify(custom));await page.locator('#restore').click();await page.locator('#close-drawer').click();
   await positionSupport(page,'Z',1600);
   await page.locator('#dp-advanced').evaluate(el=>(el as HTMLDetailsElement).open=true);await page.locator('#dp-h').fill('2');await page.locator('#dp-h').press('Tab');
   const beforeReset=await current();await page.locator('#dp-reset').click();const reset=await current();
-  expect(reset.diffraction).toEqual(baseline.diffraction);expect(reset.experiment_state).toEqual(custom.experiment_state);
-  expect(reset.devices).toEqual(baseline.devices);expect(reset.assembly).toEqual(beforeReset.assembly);
+  expect(reset.diffraction).toEqual(baseline.diffraction);
+  expect(reset.experiment_state).toEqual({...custom.experiment_state,joints:{...custom.experiment_state.joints,'z_stage.z':200}});
+  expect(reset.devices).toEqual(baseline.devices);
+  expect(reset.assembly).toEqual({...beforeReset.assembly,frames:beforeReset.assembly.frames.map((f:{id:string})=>f.id==='S'?baseline.assembly.frames.find((initial:{id:string})=>initial.id==='S'):f)});
   await expect(page.locator('#dp-h')).toHaveValue('1');await expect(page.locator('#dp-labels')).toBeChecked();
   await expect(page.locator('#dp-cell-a')).toHaveValue('3.59033485');await expect(page.locator('#dp-diameter')).toHaveValue('0.1');
   expect(Number(await page.locator('#dp-spacing').textContent())).toBeCloseTo(3.59033485/Math.sqrt(3),8);
@@ -294,13 +296,11 @@ test('DP09: mobile panel is readable and keeps controls reachable',async({page})
   await page.screenshot({path:'artifacts/diffraction-skeleton-mobile.png',fullPage:true});
 });
 
-test('Corrected laboratory heights: 120 mm XYtheta keeps the 2 mm beam miss until explicitly centered',async({page})=>{
+test('Laboratory heights: manual six-axis offset moves the seated sample off the fixed beam',async({page})=>{
   await page.goto('http://127.0.0.1:4173/');await page.locator('#open-diffraction').click();
-  const panel=page.locator('#diffraction-panel');await expect(panel).toHaveAttribute('data-illumination','outside');
-  await expect(page.locator('#dp-light-info')).toContainText('高度 -2 mm');
+  const panel=page.locator('#diffraction-panel');await expect(panel).toHaveAttribute('data-illumination','lit');
   await page.locator('.device-tree-row[data-device="hexapod"]').click();
   const y=page.locator('[data-joint="hexapod.y"]');await expect(y).toHaveValue('20.5');
-  await y.fill('22.5');await y.press('Tab');await expect(panel).toHaveAttribute('data-illumination','lit');
   await expect(page.locator('#dp-light-info')).toContainText('高度 0 mm');
   await expect(panel).toHaveAttribute('data-spot-count','8');
   await page.locator('.device-tree-row[data-device="rotary"]').click();
@@ -308,13 +308,13 @@ test('Corrected laboratory heights: 120 mm XYtheta keeps the 2 mm beam miss unti
   await expect(page.locator('#dp-spots')).toContainText('(2 0 0)');await page.locator('#camera-apparatus').click();
   await page.screenshot({path:'artifacts/height-aligned-preview.png'});
   const snapshot=await page.locator('#readout').evaluate(el=>JSON.parse((el as HTMLElement).dataset.state!).snapshot);
-  expect(snapshot.assembly.frames.find((f:{id:string})=>f.id==='R').mount.position_mm[1]).toBe(700);
+  expect(snapshot.assembly.frames.find((f:{id:string})=>f.id==='R').mount.position_mm[1]).toBe(718);
   expect(snapshot.experiment_state.joints['z_stage.z']).toBe(200);
   await page.locator('.device-tree-row[data-device="hexapod"]').click();
   await y.fill('18');await y.press('Tab');
-  await expect(panel).toHaveAttribute('data-illumination','outside');await expect(page.locator('#dp-light-info')).toContainText('高度 -4.5 mm');
+  await expect(panel).toHaveAttribute('data-illumination','outside');await expect(page.locator('#dp-light-info')).toContainText('高度 -2.5 mm');
   await expect(page.locator('#dp-status')).toContainText('光束未照到样品');await page.screenshot({path:'artifacts/height-physical-miss.png'});
-  await y.fill('22.5');await y.press('Tab');await expect(panel).toHaveAttribute('data-illumination','lit');await expect(page.locator('#dp-spots')).toContainText('(2 0 0)');
+  await y.fill('20.5');await y.press('Tab');await expect(panel).toHaveAttribute('data-illumination','lit');await expect(page.locator('#dp-spots')).toContainText('(2 0 0)');
 });
 
 test('Sample model switches the rendered body and illumination and survives a snapshot round trip',async({page})=>{
@@ -323,21 +323,24 @@ test('Sample model switches the rendered body and illumination and survives a sn
   const current=()=>page.locator('#readout').evaluate(el=>JSON.parse(el.dataset.state!).snapshot);
   const rendered=()=>page.locator('#diagnostics').evaluate(el=>JSON.parse(el.dataset.diagnostics!).rendered_sample);
   const size=async()=>((await rendered()).size_s_mm as number[]).map(v=>Number(v.toFixed(6)));
+  const sampleHeight=async()=>Number((await rendered()).center_lab_mm[1].toFixed(6));
   const baseline=await current(),center=(await rendered()).center_lab_mm;
   await expect(selector).toHaveValue('small');expect(await size()).toEqual([1.92,1.92,3]);
+  expect(await sampleHeight()).toBe(1380);expect(baseline.experiment_state.joints['z_stage.z']).toBe(200);
   await page.locator('#open-diffraction').click();
-  await expect(panel).toHaveAttribute('data-illumination','outside');
+  await expect(panel).toHaveAttribute('data-illumination','lit');
   await page.getByRole('button',{name:'照明近景'}).click();
   await expect(page.locator('.scene-label-layer')).toBeHidden();
   await selector.selectOption('large');
   await expect(panel).toHaveAttribute('data-illumination','lit');
-  await expect(page.locator('#dp-light-info')).toContainText('高度 -2 mm');
-  expect(await size()).toEqual([15,15,35]);expect((await rendered()).center_lab_mm).toEqual(center);
+  await expect(page.locator('#dp-light-info')).toContainText('高度 0 mm');
+  expect(await size()).toEqual([15,15,35]);expect(await sampleHeight()).toBe(1380);
   const enlarged=await current();
-  expect(enlarged).toEqual({...baseline,diffraction:{...baseline.diffraction,sample_shape:{kind:'cylinder',size_mm:[15,15,35]}}});
+  expect(enlarged.experiment_state.joints).toEqual({...baseline.experiment_state.joints,'z_stage.z':184});
+  expect(enlarged.assembly.beam).toEqual(baseline.assembly.beam);
   await selector.selectOption('small');
-  await expect(panel).toHaveAttribute('data-illumination','outside');
-  expect(await size()).toEqual([1.92,1.92,3]);expect((await rendered()).center_lab_mm).toEqual(center);
+  await expect(panel).toHaveAttribute('data-illumination','lit');
+  expect(await size()).toEqual([1.92,1.92,3]);expect((await rendered()).center_lab_mm).toEqual(center);expect(await current()).toEqual(baseline);
   await page.locator('#camera-sample').click();await expect(page.locator('.scene-label-layer')).toBeVisible();
   await page.locator('#dp-close').click();
   await page.getByRole('button',{name:'编辑尺寸'}).click();await expect(page.locator('#dp-shape')).toBeFocused();
@@ -346,6 +349,8 @@ test('Sample model switches the rendered body and illumination and survives a sn
   await page.locator('#dp-apply-shape').click();
   await expect(selector).toHaveValue('custom');await expect(selector.locator('option:checked')).toHaveText('自定义 · 长方体 2 × 3 × 6 mm');
   expect(await size()).toEqual([2,3,6]);await expect(panel).toHaveAttribute('data-illumination','lit');
+  const custom=await current();
+  expect(custom.experiment_state.joints['z_stage.z']).toBe(198.5);expect(await sampleHeight()).toBe(1380);
 
   await page.locator('#open-config').click();
   const download=page.waitForEvent('download');
@@ -355,20 +360,63 @@ test('Sample model switches the rendered body and illumination and survives a sn
   await page.locator('#close-drawer').click();
   await page.locator('#dp-reset').click();
   await expect(selector).toHaveValue('small');expect(await size()).toEqual([1.92,1.92,3]);
-  await expect(panel).toHaveAttribute('data-illumination','outside');
+  await expect(panel).toHaveAttribute('data-illumination','lit');expect(await current()).toEqual(baseline);
   await page.locator('#open-config').click();
   await page.locator('#file').setInputFiles(file!);await page.locator('#apply-file').click();
   await page.locator('#close-drawer').click();
   await expect(selector).toHaveValue('custom');expect(await size()).toEqual([2,3,6]);
   await expect(panel).toHaveAttribute('data-illumination','lit');
+  expect(await current()).toEqual(custom);expect(await sampleHeight()).toBe(1380);
   await page.locator('#dp-close').click();expect(await size()).toEqual([2,3,6]);
+});
+
+test('Sample remount preserves eccentricity and uses actual stage travel at the limits',async({page})=>{
+  await page.goto('http://127.0.0.1:4173/');await page.locator('#open-diffraction').click();
+  const selector=page.getByRole('combobox',{name:'样品模型'}),panel=page.locator('#diffraction-panel');
+  const current=()=>page.locator('#readout').evaluate(el=>JSON.parse(el.dataset.state!).snapshot);
+  const center=()=>page.locator('#diagnostics').evaluate(el=>JSON.parse(el.dataset.diagnostics!).rendered_sample.center_lab_mm as number[]);
+  const device=async(id:string)=>{
+    await page.locator('#expand-devices').click();await page.locator('.device-tree-row[data-device="'+id+'"]').click();
+  };
+  const set=async(id:string,value:string)=>{
+    const input=page.locator('[data-joint="'+id+'"]');await input.fill(value);await input.press('Tab');
+  };
+  await device('hexapod');await set('hexapod.x','4');
+  await device('rotary');await set('rotary.phi','37');
+  await expect(panel).toHaveAttribute('data-illumination','outside');
+  const eccentric=await center();
+  await selector.selectOption('large');await expect(panel).toHaveAttribute('data-illumination','lit');
+  for(const [axis,coordinate] of (await center()).entries())expect(coordinate).toBeCloseTo(eccentric[axis],8);
+  expect((await current()).experiment_state.joints['rotary.phi']).toBe(37);
+  await device('z_stage');await set('z_stage.z','20');
+  const atZLimit=await center();
+  await selector.selectOption('small');
+  const remounted=await current(),rotary=remounted.assembly.frames.find((f:{id:string})=>f.id==='R');
+  expect(remounted.experiment_state.joints['z_stage.z']).toBe(200);
+  expect(rotary.mount.position_mm[1]).toBeCloseTo(734,8);
+  expect(rotary.motion.center_mm[1]).toBeCloseTo(734,8);
+  await expect(page.locator('#sample-mount-readout')).toContainText('Z 升降台 200 mm · 大样品台升高 34 mm');
+  for(const [axis,coordinate] of (await center()).entries())expect(coordinate).toBeCloseTo(atZLimit[axis],8);
+  await expect(panel).toHaveAttribute('data-illumination','outside');
+
+  await selector.selectOption('large');
+  await device('z_stage');await set('z_stage.z','20');
+  await device('rotary');
+  const elevation=page.getByRole('spinbutton',{name:'大样品台 · φ · 台面升高 / cm',exact:true});
+  await elevation.fill('10');await elevation.press('Tab');
+  const atBothLimits=await center();
+  await selector.selectOption('small');
+  const exhausted=await current();
+  expect(exhausted.experiment_state.joints['z_stage.z']).toBe(200);await expect(elevation).toHaveValue('10');
+  expect((await center())[1]-atBothLimits[1]).toBeCloseTo(-16,8);
+  await expect(page.locator('#status')).toContainText('补偿行程不足，换样后中心高度改变 -16 mm');
+  await expect(page.locator('#dp-light-info')).toContainText('高度 82 mm');
+  await expect(panel).toHaveAttribute('data-illumination','outside');
 });
 
 test('Moving preview: samples once per second before pausing, then flushes the final pose',async({page})=>{
   await page.clock.install({time:new Date('2026-11-11T00:00:00Z')});await page.clock.pauseAt(new Date('2026-11-11T00:00:01Z'));
   await page.goto('http://127.0.0.1:4173/');await page.locator('#open-diffraction').click();
-  await page.locator('.device-tree-row[data-device="hexapod"]').click();
-  await page.locator('[data-joint="hexapod.y"]').fill('22.5');await page.locator('[data-joint="hexapod.y"]').press('Tab');
   await page.locator('.device-tree-row[data-device="rotary"]').click();
   const panel=page.locator('#diffraction-panel'),bar=page.locator('#device-rotary .motion-runner');
   const previewRevision=async()=>Number(await panel.getAttribute('data-revision'));
@@ -400,7 +448,6 @@ test('Detector support X/Z positioning preserves calibration and reports normal 
     await page.locator('#config').fill(JSON.stringify(config));await page.locator('#restore').click();await page.locator('#close-drawer').click();
   };
   const custom=await current(),panelFrame=custom.assembly.frames.find((f:{id:string})=>f.id==='D');
-  custom.experiment_state.joints['hexapod.y']=22.5; // Explicitly centered distance fixture.
   panelFrame.mount={position_mm:[12,-6,25],quaternion_xyzw:[0,0.6,0,0.8]};await apply(custom);
   const distance=page.locator('#dp-normal-distance'),initial=Number(await distance.textContent());
   expect(await distance.evaluate(el=>el.tagName)).toBe('OUTPUT');await expect(page.locator('#dp-distance')).toHaveCount(0);
@@ -436,9 +483,11 @@ test('Illuminated centroid distance follows manual and continuous motion, with n
   await page.goto('http://127.0.0.1:4173/');await page.locator('#open-diffraction').click();
   const snapshot=()=>page.locator('#readout').evaluate(el=>JSON.parse((el as HTMLElement).dataset.state!).snapshot);
   const result=()=>page.locator('#diffraction-panel').evaluate(el=>JSON.parse((el as HTMLElement).dataset.result!));
-  const config=await snapshot();config.experiment_state.joints['hexapod.y']=22.5;
+  const config=await snapshot();
   config.assembly.frames.find((f:{id:string})=>f.id==='D').mount={position_mm:[12,-6,25],quaternion_xyzw:[0,.6,0,.8]};
   config.diffraction.sample_shape={kind:'box',size_mm:[2,2,2]};config.diffraction.beam_size_mm=[2,.2];
+  config.assembly.frames.find((f:{id:string})=>f.id==='S').mount.position_mm[2]=1;
+  config.experiment_state.joints['hexapod.y']=21;
   await page.locator('#open-config').click();await page.locator('#json-settings').evaluate(el=>(el as HTMLDetailsElement).open=true);await page.locator('#config').fill(JSON.stringify(config));await page.locator('#restore').click();await page.locator('#close-drawer').click();
   const readout=page.locator('#dp-normal-distance'),calibration=page.locator('#dp-calibration-distance');
   await expect(readout).toHaveAttribute('aria-label','受照体积重心到平板的垂直距离');const initial=Number(await readout.textContent()),reference=await calibration.textContent();

@@ -1,9 +1,10 @@
 import { load_scene } from '../core/scene';
-import type { SceneConfig, Vec3 } from '../core/types';
+import type { DiffractionSettings, SceneConfig, Vec3 } from '../core/types';
 import { clone } from '../core/types';
 import { add, sub, dot, cross, direction, point, inverseRigid, multiply, translation, fromQuat, toQuat, scale, unit } from '../core/math';
-import { defaultDiffraction, detectorPanel } from './model';
+import { defaultDiffraction, detectorPanel, effectiveDiffraction } from './model';
 import { detectorSupport, withDetectorSupport } from '../core/detector-support';
+import { adjustSampleMount } from './sample-mount';
 
 // April 2026 adopted calibration. PONI values are mm / radians here.
 export const APRIL_PONI={distance:1283.9050444983084,p1:209.47423774212873,p2:202.32982511592143,r1:-0.0015173812091801163,r2:-0.0008623972603749447,r3:6.542928647768065e-7};
@@ -29,7 +30,7 @@ function setDetectorWorld(c:SceneConfig,id:string,world:number[]):SceneConfig {
   const scene=load_scene(c),parent=scene.get_frame_transform('LAB',f.parent).matrix,local=multiply(inverseRigid(parent),world);
   f.mount={position_mm:point(local,[0,0,0]),quaternion_xyzw:toQuat(local)};return c;
 }
-export function withDefaultDiffractionParameters(input:SceneConfig,sampleId?:string,detectorId?:string):SceneConfig {
+function defaultPreset(input:SceneConfig,sampleId?:string,detectorId?:string):SceneConfig {
   const c=clone(input),p=defaultDiffraction(c,sampleId??c.diffraction?.sample_id,detectorId??c.diffraction?.detector_id);
   if(!p)throw new Error('请先选择一个样品和探测器。');
   const sample=c.devices.devices.find(d=>d.id===p.sample_id)!;
@@ -37,15 +38,28 @@ export function withDefaultDiffractionParameters(input:SceneConfig,sampleId?:str
   c.diffraction=defaultDiffraction(c,p.sample_id,p.detector_id)!;
   if(input.diffraction?.intensity_model)c.diffraction.intensity_model={kind:input.diffraction.intensity_model.kind,sigma_g_invA:.001};
   if(c.diffraction.intensity_model?.kind==='uniform_sphere_3d')c.diffraction.spot_diameter_invA=4*Math.sqrt(Math.log(2))*.001;
+  return c;
+}
+export function withDefaultDiffractionParameters(input:SceneConfig,sampleId?:string,detectorId?:string):SceneConfig {
+  const c=defaultPreset(input,sampleId,detectorId);
+  adjustSampleMount(c,effectiveDiffraction(input));
+  return load_scene(c).save_state();
+}
+export function withSampleShape(input:SceneConfig,shape:DiffractionSettings['sample_shape']):SceneConfig {
+  const c=clone(input),previous=effectiveDiffraction(input),settings=effectiveDiffraction(c);
+  if(!settings)throw new Error('请先选择一个样品和探测器。');
+  c.diffraction={...settings,sample_shape:clone(shape)};
+  adjustSampleMount(c,previous);
   return load_scene(c).save_state();
 }
 export function withAprilParameters(input:SceneConfig,sampleId?:string,detectorId?:string):SceneConfig {
-  const c=withDefaultDiffractionParameters(input,sampleId,detectorId),p=c.diffraction!;
+  const c=defaultPreset(input,sampleId,detectorId),p=c.diffraction!;
   if(input.diffraction){
     p.show_hkl=input.diffraction.show_hkl;p.hkl_limit=input.diffraction.hkl_limit;p.reflection_model=input.diffraction.reflection_model;p.spot_diameter_invA=input.diffraction.spot_diameter_invA;
     p.sample_shape=clone(input.diffraction.sample_shape);
   }
   if(input.diffraction?.intensity_model)p.intensity_model=clone(input.diffraction.intensity_model);
+  adjustSampleMount(c,effectiveDiffraction(input));
   const detector=c.devices.devices.find(d=>d.id===p.detector_id)!;
   detector.detector={pixels:[4288,4288],pixel_size_mm:[0.1,0.1],provenance:'source_statement'};
   const hadSupport=!!detectorSupport(c,p.detector_id),mounted=withDetectorSupport(c,p.detector_id),support=detectorSupport(mounted,p.detector_id)!;

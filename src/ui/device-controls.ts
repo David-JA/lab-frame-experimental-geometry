@@ -2,6 +2,7 @@ import type { Scene, SceneConfig, Device, Frame, Vec3, DirectionType } from '../
 import { point, toQuat } from '../core/math';
 import { SingleAxisMotion, type MotionAxis } from './single-axis-motion';
 import { detectorSupport } from '../core/detector-support';
+import { setRotaryElevation } from '../core/rotary-elevation';
 
 const names:Record<Device['type'],string>={rotary:'大样品台 · φ',hexapod:'六轴位移台',z_stage:'Z 升降平台',theta:'θ 旋转台',xy:'XY 位移台',sample:'样品与晶体',detector:'探测器',detector_support:'探测器支撑架',fixture:'固定支架'};
 const fmt=(n:number)=>Math.abs(n)<1e-9?'0':String(Number(n.toFixed(6)));
@@ -114,17 +115,12 @@ export class DeviceControls {
       const parentFrame=frames.get(f.parent);
       const anchor=(d.type==='hexapod'||d.type==='theta'||d.type==='z_stage')&&parentFrame?.motion.kind==='fixed'&&!byOutput.has(parentFrame.id)?parentFrame:f;
       const readFrame=()=>scene.save_state().assembly.frames.find(x=>x.id===anchor.id)!;
-      const applyElevation=(next:SceneConfig,riseMm:number)=>{
-        const a=next.assembly.frames.find(x=>x.id===f.id)!,v=next.devices.devices.find(x=>x.id===d.id)!.visual;
-        const delta=d.elevation!.base_mount_y_mm+riseMm-a.mount.position_mm[1];a.mount.position_mm[1]+=delta;
-        if(a.motion.kind==='revolute')a.motion.center_mm[1]+=delta;
-        v.size_mm[1]+=delta;const offset=v.offset_mm??[0,0,0];v.offset_mm=[offset[0],offset[1]-delta/2,offset[2]];
-      };
-      const writeElevation=(riseMm:number)=>{const next=scene.save_state();applyElevation(next,riseMm);scene.restore_state(next);};
+      const writeElevation=(riseMm:number)=>{const next=scene.save_state();setRotaryElevation(next,d.id,riseMm);scene.restore_state(next);};
       const reference=(frame:Frame):Vec3=>frame.motion.kind==='revolute'?frame.motion.center_mm:frame.motion.kind==='six_dof'?frame.motion.pivot_mm:frame.mount.position_mm;
       const calibratedPanel=d.type==='detector',panelSupport=calibratedPanel?detectorSupport(c,d.id):undefined;
       const placement=detail('placement-'+d.id,d.type==='detector_support'?'固定位置 · LAB / mm':calibratedPanel?'平板标定安装 · 只读':'安装位置与外形 · '+anchor.parent+' / mm',body,false,'parameter-block');
       text('p',anchor.motion.kind==='revolute'?'旋转轴参考点；随底座一起移动。':anchor.motion.kind==='six_dof'?'零位 pivot 安装参考点，不含本级平移。':anchor.motion.kind==='xy_translation'?'零位安装参考点 '+anchor.id+'，不含本级 XY 行程。':'安装基座 '+anchor.id+' 的原点，坐标相对 '+anchor.parent+'。',placement,'small');
+      if(c.assembly.sample_mount?.sample_id===d.id)text('p','默认装样以滑台顶面为基准，样品坐标原点位于样品中心。换样沿局部 Z 更新安装位置，并保留手动设置的安装偏移。',placement,'small');
       const positionInfo=text('p','',placement,'position-info');
       this.#refresh.push(()=>{const a=readFrame();positionInfo.textContent='安装参考点 · LAB ('+xyz(point(scene.get_frame_transform('LAB',a.parent).matrix,reference(a)))+') mm';});
       if(d.type==='detector_support')text('p','沿 LAB 的 X / Z 双轴轨道定位；高度 Y 保持安装值。平板随架移动，倾角与架内偏移保留。',placement,'small');
@@ -201,7 +197,7 @@ export class DeviceControls {
           const applied=this.edit(()=>{
             const next=scene.save_state();
             axes.forEach((axis,i)=>{
-              if(d.elevation&&axis.id===d.id+'.elevation')applyElevation(next,resetTargets[i]);
+              if(d.elevation&&axis.id===d.id+'.elevation')setRotaryElevation(next,d.id,resetTargets[i]);
               else next.experiment_state.joints[axis.id]=resetTargets[i];
             });
             scene.restore_state(next);

@@ -44,6 +44,7 @@ export interface SceneConfig {
     schema_version: 1; frames: Frame[]; joints: Joint[];
     beam: Axis; supports: { base_frame: string; moving_frame: string; base_point_mm: Vec3; moving_point_mm: Vec3 }[];
     alignment_tolerance: { angle_deg: number; distance_mm: number };
+    sample_mount?: { sample_id: string; z_stage_id: string; rotary_id: string };
     description?: string;
   };
   experiment_state: {

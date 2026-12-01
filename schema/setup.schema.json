@@ -568,6 +568,16 @@
         "beam": {
           "$ref": "#/$defs/axis"
         },
+        "sample_mount": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sample_id", "z_stage_id", "rotary_id"],
+          "properties": {
+            "sample_id": {"type": "string", "minLength": 1},
+            "z_stage_id": {"type": "string", "minLength": 1},
+            "rotary_id": {"type": "string", "minLength": 1}
+          }
+        },
         "supports": {
           "type": "array",
           "items": {

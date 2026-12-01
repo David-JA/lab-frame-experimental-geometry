@@ -121,6 +121,23 @@ export function validatedConfig(input: unknown): SceneConfig {
       requireThat(norm(sub(point(base,[0,0,0]),center))<=1e-8,'/assembly/frames/'+f.id+'/mount','Integrated XY base must remain at theta rotation center');
     }
   }
+  if(c.assembly.sample_mount){
+    const {sample_id,z_stage_id,rotary_id}=c.assembly.sample_mount;
+    const sample=devices.get(sample_id),zStage=devices.get(z_stage_id),rotary=devices.get(rotary_id);
+    const sampleFrame=sample&&frames.get(sample.output_frame);
+    const descendsFrom=(start:string,ancestor:string)=>{
+      for(let f=frames.get(start);f;f=frames.get(f.parent))if(f.parent===ancestor)return true;
+      return false;
+    };
+    const path='/assembly/sample_mount';
+    requireThat(sample?.crystal&&sampleFrame?.motion.kind==='fixed'&&roleAt('xy')(sampleFrame.parent)
+      &&c.devices.devices.every(d=>d.id===sample.id||d.output_frame!==sampleFrame.id),path,
+      'Mounted sample must have its own fixed frame directly on the XY slide');
+    requireThat(zStage?.type==='z_stage'&&descendsFrom(sampleFrame.id,zStage.output_frame),path,
+      'Sample mount must reference its own Z stage');
+    requireThat(rotary?.type==='rotary'&&rotary.elevation&&descendsFrom(zStage.output_frame,rotary.output_frame),path,
+      'Sample mount must reference its own elevating rotary base');
+  }
   const stateSamples=Object.keys(c.experiment_state.samples);
   requireThat(stateSamples.length===sampleIds.length&&stateSamples.every(id=>sampleIds.includes(id)),'/experiment_state/samples','Sample states must exactly match devices');
   for(const [id,s]of Object.entries(c.experiment_state.samples)){

@@ -3,7 +3,8 @@ import type { DiffractionSettings, IntensityModel, SceneConfig, Vec3 } from '../
 import { lattice, inverseTranspose, mat3Vector, norm } from '../core/math';
 import { defaultDiffraction, detectorPanel, DiffractionModel, effectiveDiffraction, HC_KEV_A, isCubic, projectRay, type Preview, type Spot } from '../diffraction/model';
 import { sampleShapeText } from '../diffraction/sample-models';
-import { withAprilParameters, withDefaultDiffractionParameters, detectorNormalDistance } from '../diffraction/presets';
+import { withAprilParameters, withDefaultDiffractionParameters, detectorNormalDistance, withSampleShape } from '../diffraction/presets';
+import { adjustSampleMount } from '../diffraction/sample-mount';
 import { detectorSupport, withDetectorSupport } from '../core/detector-support';
 import { diffraction_demo_config } from '../example';
 import { PreviewRefresh } from './preview-refresh';
@@ -37,7 +38,7 @@ export class DiffractionPanel {
   constructor(private host:HTMLElement,private entry:HTMLButtonElement,private getScene:()=>Scene,private apply:(next:SceneConfig)=>boolean){
     this.#refresh=new PreviewRefresh(()=>this.getScene().revision,()=>this.refresh());
     host.className='diffraction-panel';host.hidden=true;host.setAttribute('aria-label','衍射预览');
-    host.innerHTML=`<div class="diffraction-heading"><div><h2>衍射预览</h2><span class="small">理想单晶 · 当前姿态</span></div><div class="diffraction-heading-actions"><button id="dp-reset" title="复位衍射参数，保留装置位置与晶体取向">复位</button><button id="dp-close" aria-label="收起衍射预览">收起</button></div></div>
+    host.innerHTML=`<div class="diffraction-heading"><div><h2>衍射预览</h2><span class="small">理想单晶 · 当前姿态</span></div><div class="diffraction-heading-actions"><button id="dp-reset" title="恢复默认衍射参数与小样品，保留晶体取向；实验室装样按需补偿高度">复位</button><button id="dp-close" aria-label="收起衍射预览">收起</button></div></div>
 <p id="dp-status" class="diffraction-status" role="status"></p><p class="small">运动中每秒更新一次，暂停后更新最终姿态。</p><p id="dp-light-info" class="small"></p>
 <svg id="dp-plot" viewBox="0 0 500 500" role="img" aria-label="预测衍射图，raw 左上像素坐标"></svg>
 <p class="small diffraction-key"><span class="spot-key">●</span> 预测反射：越亮表示几何响应越强 <span class="direct-key">⊕</span> 直射束位置 · raw 左上原点</p>
@@ -58,7 +59,7 @@ export class DiffractionPanel {
 <div class="diffraction-derived-value"><span>晶面间距 ${math('d','d')} <span class="small">· 计算值</span></span><strong><output id="dp-spacing" aria-label="晶面间距计算值">—</output> <span class="small">${math(String.raw`\text{\AA}`,'Å')}</span></strong></div>
 <div class="diffraction-derived-value"><span>理论散射角 ${math(String.raw`2\theta`,'2θ')}</span><strong><output id="dp-two-theta" aria-label="理论散射角计算值">—</output> <span class="small">${math(String.raw`{}^\circ`,'°')}</span></strong></div>
 <div class="diffraction-derived-value"><span>散射矢量大小 ${math('q','q')}</span><strong><output id="dp-q" aria-label="散射矢量大小计算值">—</output> <span class="small">${math(String.raw`\text{\AA}^{-1}`,'Å⁻¹')}</span></strong></div><p id="dp-cell-note" class="small"></p><p class="small">${math(String.raw`2\theta`,'2θ')} 按当前能量计算，不代表当前姿态已发生衍射；${math(String.raw`q=\dfrac{2\pi}{d}`,'q = 2π/d')}。选择晶面只更新本卡片读数，不筛选预测反射。</p></section>
-<h3>样品与光束尺寸</h3><p class="small">三维场景与衍射计算使用同一样品。圆柱轴沿样品 S 的 Z 轴，模型围绕样品中心布置。</p>
+<h3>样品与光束尺寸</h3><p class="small">三维场景与衍射计算使用同一样品。圆柱轴沿样品 S 的 Z 轴，模型围绕样品中心布置。</p><p id="dp-mount-note" class="small" hidden>实验室装样随样品高度更新安装位置，先用 Z 升降平台补偿高度，余量由下部大样品台在行程内补偿。</p>
 <p class="small">能量 1–500 keV、每轴指标上限 1–12、球斑直径 0.000001–0.2 Å⁻¹ 是此模拟器的输入范围，不是束线或电机的安全限位。晶格常数、斑宽与照明尺寸须为正数；增大斑宽或枚举范围会增加计算量。照明体积只决定是否受照与发射重心，不直接预测真实计数。</p>
 <label class="parameter">样品形状<select id="dp-shape"><option value="cylinder">圆柱</option><option value="box">长方体</option></select></label>
 <div class="diffraction-fields"><label id="dp-size-x-label">直径 / mm<input id="dp-size-x" type="number" min="0.0001" max="10000" step="any"></label><label id="dp-size-y-label">Y 尺寸 / mm<input id="dp-size-y" type="number" min="0.0001" max="10000" step="any"></label><label>Z 高度 / mm<input id="dp-size-z" type="number" min="0.0001" max="10000" step="any"></label><label>光束宽 / mm<input id="dp-beam-x" type="number" min="0.0001" max="100" step="any"></label><label>光束高 / mm<input id="dp-beam-y" type="number" min="0.0001" max="100" step="any"></label><label>每轴最大 |hkl|<input id="dp-limit" type="number" min="1" max="12" step="1"></label></div><button id="dp-apply-shape">应用照明与范围</button>
@@ -125,13 +126,15 @@ export class DiffractionPanel {
     this.el('demo').onclick=()=>this.edit(()=>diffraction_demo_config());
     this.el('objects').onclick=()=>this.edit(c=>{
       const selected=defaultDiffraction(c,this.el<HTMLSelectElement>('sample').value,this.el<HTMLSelectElement>('detector').value);if(!selected)throw new Error('请选择可用的样品和探测器。');
-      const p=c.diffraction??selected;p.sample_id=selected.sample_id;p.detector_id=selected.detector_id;
-      if(p.reflection_model==='fcc'&&selected.reflection_model==='primitive')p.reflection_model='primitive';c.diffraction=p;return c;
+      const previous=this.parameters(c),p={...(previous??selected),sample_id:selected.sample_id,detector_id:selected.detector_id};
+      if(p.reflection_model==='fcc'&&selected.reflection_model==='primitive')p.reflection_model='primitive';
+      c.diffraction=p;adjustSampleMount(c,previous);return c;
     });
     for(const id of ['h','k','l'])this.el<HTMLInputElement>(id).onchange=()=>this.spacing();
-    this.el('apply-shape').onclick=()=>this.settingsEdit(p=>{
+    this.el('apply-shape').onclick=()=>this.edit(c=>{
       const kind=this.el<HTMLSelectElement>('shape').value as 'cylinder'|'box',x=this.num('size-x');
-      p.sample_shape={kind,size_mm:[x,kind==='cylinder'?x:this.num('size-y'),this.num('size-z')]};p.beam_size_mm=[this.num('beam-x'),this.num('beam-y')];p.hkl_limit=this.num('limit');
+      const next=withSampleShape(c,{kind,size_mm:[x,kind==='cylinder'?x:this.num('size-y'),this.num('size-z')]}),p=next.diffraction!;
+      p.beam_size_mm=[this.num('beam-x'),this.num('beam-y')];p.hkl_limit=this.num('limit');return next;
     });
     this.el<HTMLSelectElement>('shape').onchange=()=>this.shapeFields();
     this.el<HTMLSelectElement>('spots').onchange=()=>{this.#selected=this.el<HTMLSelectElement>('spots').value;this.draw();this.locateSelected();};
@@ -175,6 +178,7 @@ export class DiffractionPanel {
       select.value=selected??previous;
     }
     for(const id of ['energy','cell-a','diameter','labels','model','reset','apply-shape','intensity'])this.el<HTMLInputElement|HTMLButtonElement>(id).disabled=!p;
+    this.el('mount-note').hidden=!p||c.assembly.sample_mount?.sample_id!==p.sample_id;
     this.el('calibration-distance').textContent=p?numberText(Math.abs(detectorNormalDistance(c,p.detector_id)),8):'—';
     this.el('enable-support').hidden=!p||!!detectorSupport(c,p.detector_id);
     this.el('intensity-fields').hidden=!p?.intensity_model;this.el('sampling-controls').hidden=!p?.intensity_model;

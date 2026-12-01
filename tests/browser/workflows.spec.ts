@@ -298,6 +298,53 @@ test('Screen labels: sparse routine view, true coincidence details and explicit 
   expect(await cX.locator('[data-action="inspect-coincident"]').count()).toBe(0);expect(await a.locator('[data-action="inspect-coincident"]').count()).toBe(0);
   await checkLabels(page);await checkViewer(page);await page.screenshot({path:'artifacts/final-direction-overlap.png',fullPage:true});expect(errors).toEqual([]);
 });
+test('Stage travel labels report the current LAB direction of positive motion',async({page})=>{
+  await page.goto('http://127.0.0.1:4173/');
+  const x=page.getByRole('spinbutton',{name:'台面 X 行程 / mm',exact:true});
+  const y=page.getByRole('spinbutton',{name:'台面 Y 行程 / mm',exact:true});
+  const height=page.getByRole('spinbutton',{name:'升降台高度 / cm',exact:true});
+  await expect(x).toHaveAccessibleDescription('当前正向 · LAB +X（横向）');
+  await expect(y).toHaveAccessibleDescription('当前正向 · LAB −Z（上游）');
+  await expect(page.locator('#motion-theta option[value="xy.y"]')).toHaveText('台面 Y');
+  await joint(page,'theta.angle',90);
+  await expect(x).toHaveAccessibleDescription('当前正向 · LAB −Z（上游）');
+  await expect(y).toHaveAccessibleDescription('当前正向 · LAB −X（横向）');
+  await openDevice(page,'z_stage');
+  await expect(height).toHaveAccessibleDescription('当前正向 · LAB +Y（向上）');
+  await expect(height).toHaveValue('20');
+  await expect(page.locator('#motion-z_stage option[value="z_stage.z"]')).toHaveText('升降台高度');
+  await expect(page.locator('#readout')).toContainText('横向 X，高度 Y，束向 Z');
+  await page.locator('#open-diffraction').click();
+  await expect(page.locator('#dp-light-info')).toContainText('X 横向 0 mm，Y 高度 0 mm');
+  await page.locator('#dp-close').click();
+
+  const config:SceneConfig=(await state(page)).snapshot;
+  const slide=config.assembly.frames.find(f=>f.id==='P2')!;
+  if(slide.motion.kind!=='xy_translation')throw Error('Expected an XY slide');
+  slide.motion.joints=['xy.y','xy.x'];
+  slide.motion.axes=[[1,1,0],[1,0,0]];
+  config.experiment_state.joints['rotary.phi']=23;
+  config.experiment_state.joints['hexapod.u']=19;
+  await applyConfig(page,config);
+  await openDevice(page,'theta');
+  await expect(x).toHaveAttribute('data-joint','xy.x');
+  await expect(y).toHaveAttribute('data-joint','xy.y');
+  const center=async():Promise<number[]> => (await diagnostics(page)).rendered_sample.center_lab_mm;
+  for(const [device,input,value,deltaMm] of [
+    ['theta',x,'1',1],['theta',y,'1',1],['z_stage',height,'19.9',-1],
+  ] as const){
+    await openDevice(page,device);
+    const noteId=await input.getAttribute('aria-describedby');
+    const note=await page.locator('[id="'+noteId+'"]').innerText();
+    const match=note.match(/LAB \(X, Y, Z\) = \(([^)]+)\)/);
+    expect(match).toBeTruthy();
+    const direction=match![1].split(',').map(Number),before=await center();
+    await input.fill(value);await input.press('Tab');
+    const after=await center();
+    for(const [i,component] of direction.entries())expect((after[i]-before[i])/deltaMm).toBeCloseTo(component,5);
+  }
+});
+
 test('Integrated XYtheta: one shared installation, a locked centered base and three internal joints',async({page})=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
   await page.setViewportSize({width:1062,height:956});await page.goto('http://127.0.0.1:4173/?example=synthetic');
@@ -437,7 +484,7 @@ test('Lab heights: independent Z stage in cm, stage elevation, fixed beam and sn
   expect(initial.devices.devices.find((d:{id:string})=>d.id==='rotary').visual.size_mm).toEqual([450,688,450]);
   const hex=initial.devices.devices.find((d:{id:string})=>d.id==='hexapod').visual;
   expect(hex.size_mm).toEqual([348,30,348]);expect(hex.upper_disc_size_mm).toEqual([260,18.2,260]);expect(hex.adapter_thickness_mm).toBe(15);
-  await openDevice(page,'z_stage');const height=page.getByRole('spinbutton',{name:'z_stage.z / cm',exact:true});
+  await openDevice(page,'z_stage');const height=page.getByRole('spinbutton',{name:'升降台高度 / cm',exact:true});
   await expect(height).toHaveValue('20');await expect(height).toHaveAttribute('min','10');await expect(height).toHaveAttribute('max','20');
   await expect(page.locator('#motion-z_stage')).toContainText('可调高度10–20 cm');
   expect(await page.locator('#devices').textContent()).not.toContain('当前高度未测');
@@ -467,7 +514,7 @@ test('Lab heights: independent Z stage in cm, stage elevation, fixed beam and sn
   expect(installColumn.size_mm[1]).toBeCloseTo(720,8);expect(750+installColumn.offset_mm[1]-installColumn.size_mm[1]/2).toBeCloseTo(0,8);
   await elevation.fill('10');await elevation.press('Tab');
   await joint(page,'rotary.phi',37);await expect(page.locator('#readout')).toContainText('样品中心：0, 1412, 0');await checkViewer(page);
-  await applyConfig(page,initial);await openDevice(page,'z_stage');await expect(page.getByRole('spinbutton',{name:'z_stage.z / cm',exact:true})).toHaveValue('20');
+  await applyConfig(page,initial);await openDevice(page,'z_stage');await expect(page.getByRole('spinbutton',{name:'升降台高度 / cm',exact:true})).toHaveValue('20');
   expect((await state(page)).snapshot).toEqual(initial);
   await page.locator('#camera-sample').click();await checkLabels(page);await page.screenshot({path:'artifacts/lab-height-sample.png',fullPage:true});
   await page.locator('#camera-all').click();await checkLabels(page);await page.screenshot({path:'artifacts/lab-height-overview.png',fullPage:true});

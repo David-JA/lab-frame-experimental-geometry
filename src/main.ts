@@ -99,7 +99,7 @@ function render(){
   byId('model-identity').textContent=(c.assembly.description?'粗测与示意配置':c.devices.devices.some(d=>d.provenance==='synthetic')?'合成配置':'来源配置')+' · 未实物标定';
   for(const id of ['key-alignment','key-phi','key-theta'])byId(id).textContent='—';byId('target-summary').textContent='';
   const sample=c.devices.devices.find(d=>diffraction?d.id===diffraction.sample_id:!!d.crystal);
-  const lines=['LAB：位置 mm / 角度 °','revision: '+scene.revision];
+  const lines=['LAB 位置 (mm) · 横向 X，高度 Y，束向 Z（+Z 下游）','角度 ° · revision: '+scene.revision];
   if(c.assembly.description)lines.push(c.assembly.description);
   if(sample){
     const frames=new Map(c.assembly.frames.map(frame=>[frame.id,frame]));

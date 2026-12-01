@@ -1,5 +1,5 @@
 import type { Scene, SceneConfig, Device, Frame, Vec3, DirectionType } from '../core';
-import { point, toQuat } from '../core/math';
+import { direction, point, toQuat } from '../core/math';
 import { SingleAxisMotion, type MotionAxis } from './single-axis-motion';
 import { detectorSupport } from '../core/detector-support';
 import { setRotaryElevation } from '../core/rotary-elevation';
@@ -7,6 +7,17 @@ import { setRotaryElevation } from '../core/rotary-elevation';
 const names:Record<Device['type'],string>={rotary:'大样品台 · φ',hexapod:'六轴位移台',z_stage:'Z 升降平台',theta:'θ 旋转台',xy:'XY 位移台',sample:'样品与晶体',detector:'探测器',detector_support:'探测器支撑架',fixture:'固定支架'};
 const fmt=(n:number)=>Math.abs(n)<1e-9?'0':String(Number(n.toFixed(6)));
 const xyz=(p:Vec3)=>p.map(fmt).join(', ');
+
+function labDirectionLabel(vector:Vec3):string {
+  const components=vector.map(Math.abs);
+  const axis=components.findIndex(component=>component>1e-8);
+  if(components.filter(component=>component>1e-8).length===1){
+    const positive=vector[axis]>0;
+    const meaning=['横向',positive?'向上':'向下',positive?'下游':'上游'][axis];
+    return 'LAB '+(positive?'+':'−')+'XYZ'[axis]+'（'+meaning+'）';
+  }
+  return 'LAB (X, Y, Z) = ('+xyz(vector)+')';
+}
 export class DeviceControls {
   #refresh:(()=>void)[]=[];
   #cards=new Map<string,HTMLDetailsElement>();#rows=new Map<string,HTMLButtonElement>();#aliases=new Map<string,string>();
@@ -166,16 +177,29 @@ export class DeviceControls {
         group.dataset.devicePart=member.id;
         const joints=mf.motion.kind==='six_dof'?mf.motion.joints:'joint' in mf.motion?[mf.motion.joint]:mf.motion.kind==='xy_translation'?mf.motion.joints:[];
         if(!joints.length)text('p','没有可调运动，随上级坐标系移动。',group,'small');
-        for(const id of joints){
+        for(const [index,id] of joints.entries()){
           const j=c.assembly.joints.find(j=>j.id===id)!;
           const centimeters=member.type==='z_stage',scale=centimeters?10:1,unit=centimeters?'cm':j.unit==='deg'?'°':j.unit;
-          const label=(centimeters?'Z 高度':id.split('.').at(-1)!)+' / '+unit;
+          const channel=id.split('.').at(-1)!;
+          const tableAxis=mf.motion.kind==='xy_translation'?'台面 '+(/^[xy]$/i.test(channel)?channel.toUpperCase():channel):undefined;
+          const stageLabel=tableAxis?tableAxis+' 行程':centimeters?'升降台高度':undefined;
+          const label=(stageLabel??channel)+' / '+unit;
           if(member.integrated_into&&id===joints[0])text('p','X/Y 沿 '+mf.parent+' 中配置的方向移动上方滑台与样品，不移动一体台的固定基座。',group,'small');
-          const input=number(label,id+' / '+unit,()=>scene.save_state().experiment_state.joints[id]/scale,group,value=>scene.set_joint_value(id,value*scale),id);
+          const input=number(label,stageLabel?label:id+' / '+unit,()=>scene.save_state().experiment_state.joints[id]/scale,group,value=>scene.set_joint_value(id,value*scale),id);
           if(j.limits){input.min=String(j.limits[0]/scale);input.max=String(j.limits[1]/scale);}
-          const axisLabel=member.type==='rotary'?'φ':member.type==='theta'?'θ':centimeters?'Z 高度':id.split('.').at(-1)!.toUpperCase();
+          const localAxis=mf.motion.kind==='xy_translation'?mf.motion.axes[index]:centimeters&&mf.motion.kind==='prismatic'?mf.motion.axis:undefined;
+          if(localAxis){
+            const note=text('p','',group,'small');
+            note.id='joint-direction-'+member.id+'-'+index;
+            input.setAttribute('aria-describedby',note.id);
+            this.#refresh.push(()=>{
+              const parentToLab=scene.get_frame_transform('LAB',mf.parent).matrix;
+              note.textContent='当前正向 · '+labDirectionLabel(direction(parentToLab,localAxis));
+            });
+          }
+          const axisLabel=tableAxis??stageLabel??(member.type==='rotary'?'φ':member.type==='theta'?'θ':channel.toUpperCase());
           axes.push({id,label:axisLabel,unit:j.unit==='deg'?'°':'mm',limits:j.limits,read:()=>scene.save_state().experiment_state.joints[id],write:value=>{scene.set_joint_value(id,value);}});
-          if(centimeters)text('p',(j.limits?'可调高度'+j.limits.map(v=>fmt(v/scale)).join('–')+' cm':'未配置高度范围')+'，指上下安装面间距；沿 '+mf.parent+' 的 +Z 升高。零姿态时对应实验室 +Y。',group,'small');
+          if(centimeters)text('p',(j.limits?'可调高度'+j.limits.map(v=>fmt(v/scale)).join('–')+' cm':'未配置高度范围')+'，指上下安装面间距。',group,'small');
         }
       }
       if(axes.length){

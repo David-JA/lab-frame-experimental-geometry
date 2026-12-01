@@ -278,7 +278,7 @@ export class DiffractionPanel {
     }
     if(p){
       const scene=this.getScene(),c=scene.save_state(),center=scene.get_sample_point(p.sample_id,'center').position,beam=c.assembly.beam.point_mm;
-      this.el('light-info').textContent=`样品中心相对光束：水平 ${numberText(center[0]-beam[0])} mm，高度 ${numberText(center[1]-beam[1])} mm。样品模型：${sampleShapeText(p.sample_shape)}。`;
+      this.el('light-info').textContent=`样品中心相对束线（LAB）：X 横向 ${numberText(center[0]-beam[0])} mm，Y 高度 ${numberText(center[1]-beam[1])} mm。样品模型：${sampleShapeText(p.sample_shape)}。`;
     }
     const width=r.panel.pixels[0],height=r.panel.pixels[1],x=(u:number)=>42+(u+0.5)/width*438,y=(v:number)=>18+(v+0.5)/height*438;
     for(const t of [0,0.5,1]){

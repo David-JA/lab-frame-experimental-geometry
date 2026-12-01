@@ -22,7 +22,8 @@ const byId=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
 const sampleModel=byId<HTMLSelectElement>('sample-model');
 const samplePresetNames={small:'小样品',large:'大样品示意'};
 for(const preset of samplePresets)sampleModel.add(new Option(samplePresetNames[preset]+' · '+sampleShapeText(samplePresetShape(preset)),preset));
-let scene:Scene=load_scene(new URLSearchParams(location.search).get('example')==='synthetic'?example_config():lab_height_config()),viewer:GeometryViewer|undefined;
+const syntheticExample=new URLSearchParams(location.search).get('example')==='synthetic';
+let scene:Scene=load_scene(syntheticExample?example_config():lab_height_config()),viewer:GeometryViewer|undefined;
 let deviceControls:DeviceControls,diagnosticView=false;
 let diagnosticPreset:DiagnosticPreset='crystal';
 let diffractionPanel:DiffractionPanel|undefined;
@@ -189,4 +190,6 @@ window.addEventListener('pagehide',event=>{
 const diffractionEntry=document.createElement('button');diffractionEntry.id='open-diffraction';diffractionEntry.textContent='衍射预览';byId('open-config').before(diffractionEntry);
 const diffractionHost=document.createElement('aside');diffractionHost.id='diffraction-panel';document.querySelector('.workbench')!.append(diffractionHost);
 diffractionPanel=new DiffractionPanel(diffractionHost,diffractionEntry,()=>scene,next=>applyDiffractionConfig(()=>next,true));
-buildControls();editor.value=JSON.stringify(scene.save_state(),null,2);render();viewer?.focus_apparatus();status('配置已加载');
+buildControls();editor.value=JSON.stringify(scene.save_state(),null,2);render();
+if(syntheticExample)viewer?.focus_apparatus();else viewer?.focus_illumination();
+status('配置已加载');

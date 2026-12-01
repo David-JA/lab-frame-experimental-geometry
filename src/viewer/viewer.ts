@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Scene as GeometryScene, SceneConfig, Device, DiffractionSettings, Mat4, Vec3 } from '../core';
 import { effectiveDiffraction } from '../diffraction/model';
+import { samplePreset } from '../diffraction/sample-models';
 import { point, direction, unit } from '../core/math';
 import { detectorSupport } from '../core/detector-support';
 import { SceneLabels, type SceneLabel, type LabelRole } from './scene-labels';
@@ -12,6 +13,7 @@ interface Body {id:string;mesh:THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandar
 interface PointerGesture {id:number;x:number;y:number;dragged:boolean}
 
 const colors={xyz:[0xb42318,0x00643f,0x1d4ed8],phi:0x8a5700,theta:0x6525a8,beam:0x006878,pivot:0x3f4e5c,sample:0x243e52,target:0xad0d65};
+const ILLUMINATION_DISTANCE_MM=140;
 const vector=(p:Vec3)=>new THREE.Vector3(...p);
 function matrix(m:Mat4){
   return new THREE.Matrix4().set(m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[7],m[8],m[9],m[10],m[11],m[12],m[13],m[14],m[15]);
@@ -97,11 +99,16 @@ export class GeometryViewer {
   #fitCamera(center:THREE.Vector3,radius:number,approach=new THREE.Vector3(1.1,.65,1.5)){
     const vertical=THREE.MathUtils.degToRad(this.camera.fov),horizontal=2*Math.atan(Math.tan(vertical/2)*this.camera.aspect);
     const distance=radius/Math.sin(Math.min(vertical,horizontal)/2)*1.12;
+    this.#placeCamera(center,distance,approach);
+  }
+  #placeCamera(center:THREE.Vector3,distance:number,approach:THREE.Vector3){
     this.controls.target.copy(center);this.camera.position.copy(center).addScaledVector(approach.normalize(),distance);
     this.controls.update();
   }
   #setIlluminationView(active:boolean){
-    this.#illuminationView=active;this.#annotations.visible=!active;this.#labels.layer.hidden=active;
+    this.#illuminationView=active;
+    const showAnnotations=!active||!!this.#policy?.diagnostics;
+    this.#annotations.visible=showAnnotations;this.#labels.layer.hidden=!showAnnotations;
     this.#axes.forEach((axes,id)=>axes.visible=!active&&!this.#policy?.diagnostics&&id===this.#policy?.selected?.output_frame);
   }
   reset_camera(){
@@ -111,23 +118,30 @@ export class GeometryViewer {
     else{const sphere=box.getBoundingSphere(new THREE.Sphere());this.#fitCamera(sphere.center,Math.max(sphere.radius,20));}
   }
   focus_sample(){this.#setIlluminationView(false);this.#fitCamera(vector(this.#sampleFocus),this.#sampleRadius);this.#labels.render(this.camera);}
-  focus_illumination(approach?:THREE.Vector3){
+  focus_illumination(){
     const p=this.#diffraction,beam=this.#config?.assembly.beam.point_mm;
     if(!p||!beam)return;
     const bounds=this.#bodyBounds(body=>body.id===p.sample_id);
     if(bounds.isEmpty())return;
-    const {x,y,z}=bounds.getCenter(new THREE.Vector3()),[width,height]=p.beam_size_mm;
-    if(!approach){
-      // Look across the transverse offset so a horizontal miss is visible as well as a vertical one.
-      const dx=x-beam[0],dy=y-beam[1];
-      approach=Math.hypot(dx,dy)>1e-8?new THREE.Vector3(-dy,dx,0).normalize():new THREE.Vector3(1,0,0);
+    const center=bounds.getCenter(new THREE.Vector3()),{x,y,z}=center,[width,height]=p.beam_size_mm;
+    const preset=samplePreset(p.sample_shape);
+    const dx=x-beam[0],dy=y-beam[1];
+    // Oblique view of the 80 mm slide, calibrated to the user's reference framing.
+    let approach=new THREE.Vector3(.626,.335,-.705);
+    if(Math.hypot(dx,dy)>1e-8){
+      // Look across the transverse offset so neither a horizontal nor a vertical miss is foreshortened.
+      approach=new THREE.Vector3(-dy,dx,0).normalize();
       if(approach.y<0)approach.negate();
       approach.z=.22;
+    }
+    this.#setIlluminationView(true);
+    if(preset){
+      this.#placeCamera(center,ILLUMINATION_DISTANCE_MM,approach);
+      return;
     }
     bounds.expandByPoint(new THREE.Vector3(beam[0]-width/2,beam[1]-height/2,z));
     bounds.expandByPoint(new THREE.Vector3(beam[0]+width/2,beam[1]+height/2,z));
     const sphere=bounds.getBoundingSphere(new THREE.Sphere());
-    this.#setIlluminationView(true);
     this.#fitCamera(sphere.center,Math.max(sphere.radius,2),approach);
   }
   focus_apparatus(){
@@ -321,12 +335,7 @@ export class GeometryViewer {
   update(geometry:GeometryScene){
     this.#geometry=geometry;
     const c=geometry.save_state(),p=effectiveDiffraction(c);
-    const previous=this.#diffraction;
-    const refitIllumination=this.#illuminationView && p && previous && (
-      p.sample_id!==previous.sample_id || p.sample_shape.kind!==previous.sample_shape.kind ||
-      p.sample_shape.size_mm.some((value,i)=>value!==previous.sample_shape.size_mm[i]) ||
-      p.beam_size_mm.some((value,i)=>value!==previous.beam_size_mm[i])
-    );
+    const changedSample=this.#illuminationView && p && this.#diffraction?.sample_id!==p.sample_id;
     this.#diffraction=p;
     const key=JSON.stringify([c.devices,c.assembly,p?.sample_id,p?.sample_shape]);
     this.#policy=viewPolicy(c,this.#view);const {selected,diagnostics,diagnosticPreset,layers,axisDeviceIds}=this.#policy;
@@ -336,7 +345,7 @@ export class GeometryViewer {
     if(this.#key!==key){this.#rebuild(c,p);this.#key=key;}
     for(const [id,g]of this.#groups)g.matrix.copy(matrix(geometry.get_local_transform(id)));
     this.#setIlluminationView(this.#illuminationView&&!!p);
-    if(refitIllumination)this.focus_illumination(this.camera.position.clone().sub(this.controls.target));
+    if(changedSample)this.focus_illumination();
     this.#highlightBodies();this.#clear(this.#dynamic);this.#clear(this.#annotations);this.#labelEntries=[];
     const crystalFrames=new Set(c.devices.devices.filter(d=>d.crystal).map(d=>d.crystal!.frame));
     const integratedTheta=selected?.type==='theta'&&c.devices.devices.some(d=>d.type==='xy'&&d.integrated_into===selected.id);

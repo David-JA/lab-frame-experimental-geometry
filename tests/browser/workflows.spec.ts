@@ -387,6 +387,11 @@ test('Lab heights: independent Z stage in cm, stage elevation, fixed beam and sn
   await page.setViewportSize({width:1062,height:956});await page.goto('http://127.0.0.1:4173/');
   await expect(page.locator('#readout')).toContainText('样品中心：0, 1380, 0');
   await expect(page.locator('#target-summary')).toContainText('相对光束高度 0 mm');
+  await expect(page.locator('.scene-label-layer')).toBeHidden();
+  await page.locator('#coordinate-diagnostics').check();
+  await expect(page.locator('.scene-label-layer')).toBeVisible();
+  await page.locator('#coordinate-diagnostics').uncheck();
+  await page.locator('#camera-apparatus').click();
   await checkViewer(page);await checkLabels(page);
   const initial=(await state(page)).snapshot;
   expect(initial.devices.devices.find((d:{id:string})=>d.id==='rotary').visual.size_mm).toEqual([450,688,450]);

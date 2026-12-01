@@ -251,6 +251,13 @@ describe('viewer display integration',()=>{
     const sampleTop=new Vector3(0,1381.5,0),beamTop=new Vector3(0,beamBounds.max.y,0);
     viewer.focus_illumination();
     expect(host.querySelectorAll('.scene-label-layer')[0].hidden).toBe(true);
+    expect(viewer.camera.position.distanceTo(viewer.controls.target)).toBeCloseTo(140,6);
+    // In the reference frame the 80 mm slide spans 800 px on a 765 px-high viewport.
+    const slideBounds=new Box3().setFromObject(part('xy'));
+    const cornerX=[slideBounds.min.x,slideBounds.max.x].flatMap(x=>
+      [slideBounds.min.z,slideBounds.max.z].map(z=>new Vector3(x,slideBounds.max.y,z).project(viewer!.camera).x));
+    const widthInPixels=(Math.max(...cornerX)-Math.min(...cornerX))*host.clientWidth/2;
+    expect(widthInPixels/host.clientHeight).toBeCloseTo(800/765,1);
     expect((sampleTop.project(viewer.camera).y-beamTop.project(viewer.camera).y)*host.clientHeight/2).toBeGreaterThan(8);
     viewer.focus_sample();
     expect(host.querySelectorAll('.scene-label-layer')[0].hidden).toBe(false);
@@ -261,10 +268,15 @@ describe('viewer display integration',()=>{
     expect(viewer.camera.position).toEqual(camera);expect(viewer.controls.target).toEqual(target);
     switchTo('small');
     viewer.focus_illumination();
-    const approach=viewer.camera.position.clone().sub(viewer.controls.target).normalize();
+    viewer.camera.position.sub(viewer.controls.target).multiplyScalar(.8).add(viewer.controls.target);
+    viewer.controls.update();
+    const zoomedPosition=viewer.camera.position.clone(),zoomedTarget=viewer.controls.target.clone();
     switchTo('large');
     expect(new Box3().setFromObject(part('sample')).containsPoint(viewer.camera.position)).toBe(false);
-    expect(viewer.camera.position.clone().sub(viewer.controls.target).normalize().dot(approach)).toBeCloseTo(1,10);
+    expect(viewer.camera.position).toEqual(zoomedPosition);
+    expect(viewer.controls.target).toEqual(zoomedTarget);
+    viewer.focus_illumination();
+    expect(viewer.camera.position.distanceTo(viewer.controls.target)).toBeCloseTo(140,6);
     expect(host.querySelectorAll('.scene-label-layer')[0].hidden).toBe(true);
     geometry.set_platform_pose('hexapod',{translation_mm:[2,18,4],rotation_deg:[5,2,-4]});
     geometry.set_joint_value('theta.angle',37);geometry.set_joint_value('xy.x',3);
@@ -311,7 +323,7 @@ describe('viewer display integration',()=>{
     expect(approach.x).toBeCloseTo(0,8);
     const sampleEdge=new Vector3(x-.96,y,z).project(camera);
     const beamEdge=new Vector3(.1,y,z).project(camera);
-    expect((sampleEdge.x-beamEdge.x)*host.clientWidth/2).toBeGreaterThan(20);
+    expect((sampleEdge.x-beamEdge.x)*host.clientWidth/2).toBeGreaterThan(10);
   });
   it('keeps the 100 mm XY base centered under its moving 80 mm top and binds each motor to its housing',()=>{
     const geometry=load_scene(lab_height_config()),before=geometry.save_state();viewer=new GeometryViewer(host as unknown as HTMLElement);viewer.update(geometry);

@@ -2,6 +2,7 @@ import { type Cell, type DiffractionSettings, type SceneConfig, type Vec3, Scene
 import type { Scene } from '../core/scene';
 import { add, sub, scale, dot, cross, norm, unit, point, direction, inverseRigid, lattice, inverseTranspose, mat3Vector } from '../core/math';
 import { integrateReflection, type ReflectionImage, type IntegrationOptions, type Density } from './forward';
+import { samplePresetShape } from './sample-models';
 
 export const HC_KEV_A = 12.3984198433;
 export const isCubic = (c: Cell) => Math.max(Math.abs(c.a-c.b),Math.abs(c.a-c.c)) < 1e-8 && [c.alpha_deg,c.beta_deg,c.gamma_deg].every(a=>Math.abs(a-90)<1e-8);
@@ -10,7 +11,10 @@ export function defaultDiffraction(c: SceneConfig, sampleId?: string, detectorId
   const s=sampleId?samples.find(d=>d.id===sampleId):samples.length===1?samples[0]:undefined;
   const d=detectorId?detectors.find(d=>d.id===detectorId):detectors.length===1?detectors[0]:undefined;
   if(!s||!d)return;
-  return {sample_id:s.id,detector_id:d.id,energy_keV:HC_KEV_A/0.1265,spot_diameter_invA:0.1,beam_size_mm:[0.2,0.2],sample_shape:{kind:'cylinder',size_mm:[1.92,1.92,3]},reflection_model:isCubic(s.crystal!.cell)?'fcc':'primitive',hkl_limit:8,show_hkl:true};
+  return {sample_id:s.id,detector_id:d.id,energy_keV:HC_KEV_A/0.1265,spot_diameter_invA:0.1,beam_size_mm:[0.2,0.2],sample_shape:samplePresetShape('small'),reflection_model:isCubic(s.crystal!.cell)?'fcc':'primitive',hkl_limit:8,show_hkl:true};
+}
+export function effectiveDiffraction(c:SceneConfig):DiffractionSettings|undefined {
+  return c.diffraction??defaultDiffraction(c);
 }
 export function validateDiffraction(c: SceneConfig) {
   const p=c.diffraction;if(!p)return;

@@ -118,6 +118,7 @@ export class SceneLabels {
     this.layer.dataset.revision=String(revision);this.layer.dataset.diagnostics=String(options.diagnostics??false);this.#lastView='';
   }
   render(camera:Camera){
+    if(this.layer.hidden)return;
     const width=this.host.clientWidth,height=this.host.clientHeight;
     camera.updateMatrixWorld();
     const view=[width,height,...camera.matrixWorldInverse.elements,...camera.projectionMatrix.elements].join(',');

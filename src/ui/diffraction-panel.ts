@@ -1,7 +1,8 @@
 import type { Scene } from '../core/scene';
 import type { DiffractionSettings, IntensityModel, SceneConfig, Vec3 } from '../core/types';
 import { lattice, inverseTranspose, mat3Vector, norm } from '../core/math';
-import { defaultDiffraction, detectorPanel, DiffractionModel, HC_KEV_A, isCubic, projectRay, type Preview, type Spot } from '../diffraction/model';
+import { defaultDiffraction, detectorPanel, DiffractionModel, effectiveDiffraction, HC_KEV_A, isCubic, projectRay, type Preview, type Spot } from '../diffraction/model';
+import { sampleShapeText } from '../diffraction/sample-models';
 import { withAprilParameters, withDefaultDiffractionParameters, detectorNormalDistance } from '../diffraction/presets';
 import { detectorSupport, withDetectorSupport } from '../core/detector-support';
 import { diffraction_demo_config } from '../example';
@@ -57,12 +58,12 @@ export class DiffractionPanel {
 <div class="diffraction-derived-value"><span>晶面间距 ${math('d','d')} <span class="small">· 计算值</span></span><strong><output id="dp-spacing" aria-label="晶面间距计算值">—</output> <span class="small">${math(String.raw`\text{\AA}`,'Å')}</span></strong></div>
 <div class="diffraction-derived-value"><span>理论散射角 ${math(String.raw`2\theta`,'2θ')}</span><strong><output id="dp-two-theta" aria-label="理论散射角计算值">—</output> <span class="small">${math(String.raw`{}^\circ`,'°')}</span></strong></div>
 <div class="diffraction-derived-value"><span>散射矢量大小 ${math('q','q')}</span><strong><output id="dp-q" aria-label="散射矢量大小计算值">—</output> <span class="small">${math(String.raw`\text{\AA}^{-1}`,'Å⁻¹')}</span></strong></div><p id="dp-cell-note" class="small"></p><p class="small">${math(String.raw`2\theta`,'2θ')} 按当前能量计算，不代表当前姿态已发生衍射；${math(String.raw`q=\dfrac{2\pi}{d}`,'q = 2π/d')}。选择晶面只更新本卡片读数，不筛选预测反射。</p></section>
-<h3>照明模型尺寸</h3><p class="small">与放大显示的样品外形分开。圆柱轴为样品 S 的 Z 轴，中心跟随样品中心。</p>
+<h3>样品与光束尺寸</h3><p class="small">三维场景与衍射计算使用同一样品。圆柱轴沿样品 S 的 Z 轴，模型围绕样品中心布置。</p>
 <p class="small">能量 1–500 keV、每轴指标上限 1–12、球斑直径 0.000001–0.2 Å⁻¹ 是此模拟器的输入范围，不是束线或电机的安全限位。晶格常数、斑宽与照明尺寸须为正数；增大斑宽或枚举范围会增加计算量。照明体积只决定是否受照与发射重心，不直接预测真实计数。</p>
 <label class="parameter">样品形状<select id="dp-shape"><option value="cylinder">圆柱</option><option value="box">长方体</option></select></label>
 <div class="diffraction-fields"><label id="dp-size-x-label">直径 / mm<input id="dp-size-x" type="number" min="0.0001" max="10000" step="any"></label><label id="dp-size-y-label">Y 尺寸 / mm<input id="dp-size-y" type="number" min="0.0001" max="10000" step="any"></label><label>Z 高度 / mm<input id="dp-size-z" type="number" min="0.0001" max="10000" step="any"></label><label>光束宽 / mm<input id="dp-beam-x" type="number" min="0.0001" max="100" step="any"></label><label>光束高 / mm<input id="dp-beam-y" type="number" min="0.0001" max="100" step="any"></label><label>每轴最大 |hkl|<input id="dp-limit" type="number" min="1" max="12" step="1"></label></div><button id="dp-apply-shape">应用照明与范围</button>
 <p id="dp-source" class="small"></p></details>
-<details class="info-card" id="dp-reference"><summary>参照参数与示例</summary><p class="small">四月参照：${math(String.raw`\lambda=0.1265\,\text{\AA}`,'λ=0.1265 Å')}，约 98.0112 keV；${math('4288^2','4288²')} / 0.1 mm 像素，含标定倾角。${math(String.raw`a=3.59033485\,\text{\AA}`,'a=3.59033485 Å')} 是借用的晶格参考；样品高3 mm、倒易直径默认 ${math(String.raw`0.1\,\text{\AA}^{-1}`,'0.1 Å⁻¹')} 为可调演示值。取向沿用当前设置。</p><p class="small">标定参考点到平板的垂直距离：<output id="dp-calibration-distance" aria-label="标定参考点到平板的垂直距离">—</output> mm，对应 pyFAI 的 dist。标定参考点固定，不随样品移动。</p><button id="dp-april">采用四月参照参数</button><p class="small">保留支撑架位置、装置运动与样品安装，更新平板标定、像素配置、晶格及照明参数。</p>
+<details class="info-card" id="dp-reference"><summary>参照参数与示例</summary><p class="small">四月参照：${math(String.raw`\lambda=0.1265\,\text{\AA}`,'λ=0.1265 Å')}，约 98.0112 keV；${math('4288^2','4288²')} / 0.1 mm 像素，含标定倾角。${math(String.raw`a=3.59033485\,\text{\AA}`,'a=3.59033485 Å')} 是借用的晶格参考。倒易直径默认 ${math(String.raw`0.1\,\text{\AA}^{-1}`,'0.1 Å⁻¹')}，可调。</p><p class="small">标定参考点到平板的垂直距离：<output id="dp-calibration-distance" aria-label="标定参考点到平板的垂直距离">—</output> mm，对应 pyFAI 的 dist。标定参考点固定，不随样品移动。</p><button id="dp-april">采用四月参照参数</button><p class="small">保留样品形状、尺寸、取向与装置姿态。更新平板标定、像素配置、能量和晶格，光束截面设为 0.2 × 0.2 mm。</p>
 <h3>低阶带轴骨架参考</h3><p id="dp-skeleton-context" class="small"></p><p class="small">按理想 FCC、样品位于固定标定参考点、${math('[100]','[100]')} 或 ${math('[110]','[110]')} 正对光束且 ${math('[001]','[001]')} 向上计算，不改变当前姿态。临界直径只表示模型允许反射出现，不是实测峰宽；表中仅检查斑点中心是否落在面板内。</p>
 <table class="diffraction-reference-table"><thead><tr><th>带轴 / 反射组</th><th>临界直径<br>${math(String.raw`\text{\AA}^{-1}`,'Å⁻¹')}</th><th>面板内<br>中心数</th></tr></thead><tbody id="dp-skeleton-rows"></tbody></table><p id="dp-skeleton-result" class="small"></p>
 <button id="dp-demo">载入理想对中示例（替换当前配置）</button><p class="small">示例采用合成装配与取向，可看到 (200) 反射；不是四月实测姿态。</p></details>
@@ -137,7 +138,7 @@ export class DiffractionPanel {
   }
   private el<T extends HTMLElement=HTMLElement>(id:string){return this.host.querySelector<T>('#dp-'+id)!;}
   private num(id:string){const el=this.el<HTMLInputElement>(id);return el.value.trim()===''?NaN:Number(el.value);}
-  private parameters(c:SceneConfig){return c.diffraction??defaultDiffraction(c);}
+  private parameters(c:SceneConfig){return effectiveDiffraction(c);}
   private reference():Vec3 {const v=['h','k','l'].map(id=>this.num(id)) as Vec3;if(v.some(n=>!Number.isInteger(n)||Math.abs(n)>100)||v.every(n=>n===0))throw new Error('晶面指标需为整数、不能全为零，绝对值不超过 100。');return v;}
   private edit(action:(c:SceneConfig)=>SceneConfig){
     const rejected=(message:string)=>{const c=this.getScene().save_state();this.refreshFields(c,this.parameters(c),true);this.message(message,true);};
@@ -151,6 +152,11 @@ export class DiffractionPanel {
     if(open)this.#formKey='';this.#refresh.setOpen(open);
     this.#local.setActive(open);
     if(open)this.el('close').focus();else this.entry.focus();
+  }
+  openSampleEditor(){
+    if(!this.#open)this.setOpen(true);
+    this.el<HTMLDetailsElement>('advanced').open=true;
+    this.el('shape').focus();
   }
   update(moving=this.#moving){this.#moving=moving;this.#local.update(moving);this.#refresh.update(moving);}
   private refresh(){
@@ -268,8 +274,7 @@ export class DiffractionPanel {
     }
     if(p){
       const scene=this.getScene(),c=scene.save_state(),center=scene.get_sample_point(p.sample_id,'center').position,beam=c.assembly.beam.point_mm;
-      const size=p.sample_shape.size_mm,shape=p.sample_shape.kind==='cylinder'?`圆柱 Ø${numberText(size[0])}×${numberText(size[2])} mm`:`长方体 ${size.map(v=>numberText(v)).join('×')} mm`;
-      this.el('light-info').textContent=`样品中心相对光束：水平 ${numberText(center[0]-beam[0])} mm，高度 ${numberText(center[1]-beam[1])} mm。照明模型：${shape}。画面外形为独立示意，不用于判断是否照到。`;
+      this.el('light-info').textContent=`样品中心相对光束：水平 ${numberText(center[0]-beam[0])} mm，高度 ${numberText(center[1]-beam[1])} mm。样品模型：${sampleShapeText(p.sample_shape)}。`;
     }
     const width=r.panel.pixels[0],height=r.panel.pixels[1],x=(u:number)=>42+(u+0.5)/width*438,y=(v:number)=>18+(v+0.5)/height*438;
     for(const t of [0,0.5,1]){

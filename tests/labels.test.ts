@@ -5,6 +5,8 @@ import { viewPolicy } from '../src/viewer/view-policy';
 import { GeometryViewer } from '../src/viewer/viewer';
 import { load_scene, type Vec3 } from '../src/core';
 import { example_config, lab_height_config } from '../src/example';
+import { samplePresetShape } from '../src/diffraction/sample-models';
+import { defaultDiffraction } from '../src/diffraction/model';
 
 vi.mock('three',async importOriginal=>{
   const actual=await importOriginal<typeof import('three')>();
@@ -210,7 +212,8 @@ describe('viewer display integration',()=>{
     expect(bounds('hexapod','upper-adapter').max.y-bounds('hexapod','lower-adapter').min.y).toBeCloseTo(350,8);
     expect(bounds('z_stage','lower-plate').min.y).toBeCloseTo(1020,8);expect(bounds('z_stage','upper-plate').max.y).toBeCloseTo(1170,8);
     expect(bounds('theta').min.y).toBeCloseTo(1170,8);expect(bounds('theta').max.y).toBeCloseTo(bounds('xy','fixed-base').min.y,8);
-    expect(bounds('xy','fixed-base').max.y).toBeCloseTo(bounds('xy').min.y,8);expect(bounds('xy').max.y).toBeCloseTo(bounds('sample').min.y,8);
+    expect(bounds('xy','fixed-base').max.y).toBeCloseTo(bounds('xy').min.y,8);
+    expect(bounds('sample').getCenter(new Vector3()).y-bounds('xy').max.y).toBeCloseTo(17.5,8);
     expect(bounds('xy').max.y-bounds('theta').min.y).toBeCloseTo(120,8);
     geometry.set_joint_value('z_stage.z',200);viewer.update(geometry);
     expect(bounds('z_stage','lower-plate').min.y).toBeCloseTo(1020,8);expect(bounds('z_stage','upper-plate').max.y).toBeCloseTo(1220,8);expect(bounds('theta').min.y).toBeCloseTo(1220,8);
@@ -219,6 +222,73 @@ describe('viewer display integration',()=>{
     expect(upper.x).toBeCloseTo(347,8);expect(upper.y).toBeCloseTo(1360.5,8);expect(upper.z).toBeCloseTo(4,8);
     expect(new Vector3().setFromMatrixPosition(part('hexapod','lower-adapter').matrixWorld).toArray()).toEqual([0,677.5,0]);
     expect(viewer.diagnostics().max_world_matrix_error).toBeLessThan(1e-8);
+  });
+  it('renders physical sample and beam boundaries and keeps ordinary framing during a model change',()=>{
+    const config=lab_height_config(),geometry=load_scene(config);
+    viewer=new GeometryViewer(host as unknown as HTMLElement);viewer.update(geometry);
+    const model=()=>viewer!.diagnostics().rendered_sample!;
+    const center=geometry.get_sample_point('sample','center').position;
+    expect(model().center_lab_mm).toEqual(center);
+    expect(model().kind).toBe('cylinder');
+    model().size_s_mm.forEach((size,i)=>expect(size).toBeCloseTo([1.92,1.92,3][i],6));
+    const beamBounds=new Box3().setFromObject(viewer.scene.getObjectByName('incident-beam')!);
+    expect(beamBounds.min.y).toBeCloseTo(1379.9,8);
+    expect(beamBounds.max.y-beamBounds.min.y).toBeCloseTo(.2,8);
+    const sampleTop=new Vector3(0,1379.5,0),beamBottom=new Vector3(0,beamBounds.min.y,0);
+    viewer.focus_illumination();
+    expect(host.querySelectorAll('.scene-label-layer')[0].hidden).toBe(true);
+    expect((beamBottom.project(viewer.camera).y-sampleTop.project(viewer.camera).y)*host.clientHeight/2).toBeGreaterThan(8);
+    viewer.focus_sample();
+    expect(host.querySelectorAll('.scene-label-layer')[0].hidden).toBe(false);
+    const camera=viewer.camera.position.clone(),target=viewer.controls.target.clone();
+    config.diffraction!.sample_shape=samplePresetShape('large');geometry.restore_state(config);viewer.update(geometry);
+    expect(model().size_s_mm).toEqual([15,15,35]);expect(model().center_lab_mm).toEqual(center);
+    expect(viewer.camera.position).toEqual(camera);expect(viewer.controls.target).toEqual(target);
+    config.diffraction!.sample_shape=samplePresetShape('small');geometry.restore_state(config);viewer.update(geometry);
+    viewer.focus_illumination();
+    const approach=viewer.camera.position.clone().sub(viewer.controls.target).normalize();
+    config.diffraction!.sample_shape=samplePresetShape('large');geometry.restore_state(config);viewer.update(geometry);
+    let sample:Mesh|undefined;
+    viewer.scene.traverse(o=>{if(o instanceof Mesh&&o.userData.deviceId==='sample')sample=o;});
+    expect(new Box3().setFromObject(sample!).containsPoint(viewer.camera.position)).toBe(false);
+    expect(viewer.camera.position.clone().sub(viewer.controls.target).normalize().dot(approach)).toBeCloseTo(1,10);
+    expect(host.querySelectorAll('.scene-label-layer')[0].hidden).toBe(true);
+  });
+  it('follows the selected diffraction object and uses the legacy visual when no pair is resolved',()=>{
+    const config=example_config(),geometry=load_scene(config);
+    viewer=new GeometryViewer(host as unknown as HTMLElement);viewer.update(geometry);
+    const mesh=(id:string)=>{
+      let result:Mesh|undefined;viewer!.scene.traverse(o=>{if(o instanceof Mesh&&o.userData.deviceId===id)result=o;});return result!;
+    };
+    expect(viewer.diagnostics().rendered_sample?.id).toBe('sample');
+    expect(mesh('sample').geometry.boundingBox!.getSize(new Vector3()).z).toBeCloseTo(3,7);
+    const other=structuredClone(config.devices.devices.find(d=>d.crystal)!);
+    other.id='other';other.crystal!.frame='C_other';other.crystal!.center_s_mm=[4,2,3];other.visual.offset_mm=[40,40,40];
+    config.devices.devices.push(other);config.experiment_state.samples.other=structuredClone(config.experiment_state.samples.sample);
+    geometry.restore_state(config);viewer.update(geometry);
+    expect(viewer.diagnostics().rendered_sample).toBeUndefined();
+    expect(mesh('sample').geometry.boundingBox!.getSize(new Vector3()).z).toBeCloseTo(35,7);
+    config.diffraction={...defaultDiffraction(config,'other','detector')!,sample_shape:{kind:'box',size_mm:[2,3,4]}};
+    config.experiment_state.joints['theta.angle']=38;config.experiment_state.joints['xy.x']=10;
+    geometry.restore_state(config);viewer.update(geometry);
+    const rendered=viewer.diagnostics().rendered_sample!;
+    expect(rendered.id).toBe('other');expect(rendered.kind).toBe('box');expect(rendered.size_s_mm).toEqual([2,3,4]);
+    expect(mesh('other').parent!.name).toBe('S');expect(mesh('other').position.toArray()).toEqual([4,2,3]);
+    rendered.center_lab_mm.forEach((value,i)=>expect(value).toBeCloseTo(geometry.get_sample_point('other','center').position[i],8));
+    expect(mesh('sample').geometry.boundingBox!.getSize(new Vector3()).z).toBeCloseTo(35,7);
+  });
+  it('shows a gap in the illumination close-up for a purely horizontal beam miss',()=>{
+    const geometry=load_scene(lab_height_config());
+    geometry.set_joint_value('hexapod.y',22.5);geometry.set_joint_value('xy.x',3);
+    viewer=new GeometryViewer(host as unknown as HTMLElement);viewer.update(geometry);
+    const [x,y,z]=geometry.get_sample_point('sample','center').position;
+    expect(x).toBeCloseTo(3,8);expect(y).toBeCloseTo(1380,8);
+    viewer.focus_illumination();
+    const camera=viewer.camera,approach=camera.position.clone().sub(viewer.controls.target);
+    expect(approach.x).toBeCloseTo(0,8);
+    const sampleEdge=new Vector3(x-.96,y,z).project(camera);
+    const beamEdge=new Vector3(.1,y,z).project(camera);
+    expect((sampleEdge.x-beamEdge.x)*host.clientWidth/2).toBeGreaterThan(20);
   });
   it('keeps the 100 mm XY base centered under its moving 80 mm top and binds each motor to its housing',()=>{
     const geometry=load_scene(lab_height_config()),before=geometry.save_state();viewer=new GeometryViewer(host as unknown as HTMLElement);viewer.update(geometry);
@@ -291,7 +361,8 @@ describe('viewer display integration',()=>{
     expect(bounds('hexapod','lower-adapter').max.y).toBeCloseTo(bounds('hexapod','lower-disc').min.y,8);
     expect(bounds('hexapod','upper-disc').max.y).toBeCloseTo(bounds('hexapod','upper-adapter').min.y,8);
     expect(bounds('hexapod','upper-adapter').max.y).toBeCloseTo(bounds('theta').min.y,8);
-    expect(bounds('theta').max.y).toBeCloseTo(bounds('xy').min.y,8);expect(bounds('xy').max.y).toBeCloseTo(bounds('sample').min.y,8);
+    expect(bounds('theta').max.y).toBeCloseTo(bounds('xy').min.y,8);
+    expect(bounds('sample').getCenter(new Vector3()).y-bounds('xy').max.y).toBeCloseTo(17.5,8);
     const bodyColor=(part('rotary').material as any).color.getHexString();
     viewer.set_view({selectedDeviceId:'rotary'});expect((part('rotary').material as any).color.getHexString()).toBe(bodyColor);
     geometry.set_platform_pose('hexapod',{translation_mm:[2,3,4],rotation_deg:[0,0,90]});viewer.update(geometry);

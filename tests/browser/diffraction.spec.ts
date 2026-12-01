@@ -317,6 +317,53 @@ test('Corrected laboratory heights: 120 mm XYtheta keeps the 2 mm beam miss unti
   await y.fill('22.5');await y.press('Tab');await expect(panel).toHaveAttribute('data-illumination','lit');await expect(page.locator('#dp-spots')).toContainText('(2 0 0)');
 });
 
+test('Sample model switches the rendered body and illumination and survives a snapshot round trip',async({page})=>{
+  await page.goto('http://127.0.0.1:4173/');
+  const selector=page.getByRole('combobox',{name:'样品模型'}),panel=page.locator('#diffraction-panel');
+  const current=()=>page.locator('#readout').evaluate(el=>JSON.parse(el.dataset.state!).snapshot);
+  const rendered=()=>page.locator('#diagnostics').evaluate(el=>JSON.parse(el.dataset.diagnostics!).rendered_sample);
+  const size=async()=>((await rendered()).size_s_mm as number[]).map(v=>Number(v.toFixed(6)));
+  const baseline=await current(),center=(await rendered()).center_lab_mm;
+  await expect(selector).toHaveValue('small');expect(await size()).toEqual([1.92,1.92,3]);
+  await page.locator('#open-diffraction').click();
+  await expect(panel).toHaveAttribute('data-illumination','outside');
+  await page.getByRole('button',{name:'照明近景'}).click();
+  await expect(page.locator('.scene-label-layer')).toBeHidden();
+  await selector.selectOption('large');
+  await expect(panel).toHaveAttribute('data-illumination','lit');
+  await expect(page.locator('#dp-light-info')).toContainText('高度 -2 mm');
+  expect(await size()).toEqual([15,15,35]);expect((await rendered()).center_lab_mm).toEqual(center);
+  const enlarged=await current();
+  expect(enlarged).toEqual({...baseline,diffraction:{...baseline.diffraction,sample_shape:{kind:'cylinder',size_mm:[15,15,35]}}});
+  await selector.selectOption('small');
+  await expect(panel).toHaveAttribute('data-illumination','outside');
+  expect(await size()).toEqual([1.92,1.92,3]);expect((await rendered()).center_lab_mm).toEqual(center);
+  await page.locator('#camera-sample').click();await expect(page.locator('.scene-label-layer')).toBeVisible();
+  await page.locator('#dp-close').click();
+  await page.getByRole('button',{name:'编辑尺寸'}).click();await expect(page.locator('#dp-shape')).toBeFocused();
+  await page.locator('#dp-shape').selectOption('box');
+  for(const [id,value] of [['x','2'],['y','3'],['z','6']])await page.locator('#dp-size-'+id).fill(value);
+  await page.locator('#dp-apply-shape').click();
+  await expect(selector).toHaveValue('custom');await expect(selector.locator('option:checked')).toHaveText('自定义 · 长方体 2 × 3 × 6 mm');
+  expect(await size()).toEqual([2,3,6]);await expect(panel).toHaveAttribute('data-illumination','lit');
+
+  await page.locator('#open-config').click();
+  const download=page.waitForEvent('download');
+  await page.locator('#export').click();
+  const file=await (await download).path();
+  expect(file).toBeTruthy();
+  await page.locator('#close-drawer').click();
+  await page.locator('#dp-reset').click();
+  await expect(selector).toHaveValue('small');expect(await size()).toEqual([1.92,1.92,3]);
+  await expect(panel).toHaveAttribute('data-illumination','outside');
+  await page.locator('#open-config').click();
+  await page.locator('#file').setInputFiles(file!);await page.locator('#apply-file').click();
+  await page.locator('#close-drawer').click();
+  await expect(selector).toHaveValue('custom');expect(await size()).toEqual([2,3,6]);
+  await expect(panel).toHaveAttribute('data-illumination','lit');
+  await page.locator('#dp-close').click();expect(await size()).toEqual([2,3,6]);
+});
+
 test('Moving preview: samples once per second before pausing, then flushes the final pose',async({page})=>{
   await page.clock.install({time:new Date('2026-11-11T00:00:00Z')});await page.clock.pauseAt(new Date('2026-11-11T00:00:01Z'));
   await page.goto('http://127.0.0.1:4173/');await page.locator('#open-diffraction').click();

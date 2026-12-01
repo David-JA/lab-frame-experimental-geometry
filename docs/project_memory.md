@@ -18,7 +18,7 @@
 
 默认配置混合图纸尺寸、安装粗测与示意部件。尺寸、参考面、更正沿革及尚未采用的搭配统一见[尺寸与高度记录](../discuss/20261110_lab_height_survey.md)；不在本文再存一张尺寸表。图纸授权范围见 [NOTICE](../NOTICE.md)。
 
-当前默认包含临时对中调节，不能据此视为实测几何；各装置参考面与高度复核由 [#2](https://github.com/David-JA/lab-frame-experimental-geometry/issues/2) 持有。照明计算用 `diffraction.sample_shape` 和样品中心，独立于放大显示的 `visual`；预览应显式给出中心相对束心偏差，避免把外形相交当成物理照明。
+当前默认六轴 Y 为 20.5 mm，样品中心比束心低 2 mm。各装置参考面与高度复核见 [#2](https://github.com/David-JA/lab-frame-experimental-geometry/issues/2)。三维和衍射预览均使用活动样品的 `diffraction.sample_shape` 及其 `crystal.center_s_mm`。旧快照可推导出唯一预览对象时使用默认小样品。没有活动照明模型的装置沿用其 `visual`。
 
 ## 坐标和状态约定
 
@@ -54,7 +54,7 @@ snapshot 保存设备、装配、关节、样品和原有三个 display 开关�
 
 PR #5本地实现承接上述试用。`previewGrid`为4288²板统一提供536²显示与全局亮度适配网格，自定义板仍512²；输出raw/display尺寸与全局会话标尺来源。`IntegrationOptions.rawROI`显式限制raw矩形，强制stride1、不改变板面几何，缺省保持全板。`integration_scope`区分roi/board，局部比值不能冒称整板保留比例。`local-diffraction.ts`独立持有256²窗口（首版128²，用户试用后授权扩大）、松手提交、运动暂停/停止重算、过期请求身份和每raw像素固定标尺，不改Scene或触发全局积分。canvas填满面板可用宽度，不改变raw采样；中心偏移/坐标终点随`LOCAL_SIZE`推导。局部预算独立于全局但内部共享200k单元/2M求值，allocated/visited/completed分开，保留每HKL尾界/求积误差。Gaussian自动全局/局部显式选`gaussianQuadrature:'plane'`，数值帧默认及UI全局raw模式仍rings，均匀球不改变；候选用弦距与精确面积元，核宽和Jacobian双几何保护，试算/细分/回退共同计费，自动stride规则未重调。实现/证据和命令见[优化验证记录](./validation/gaussian-preview/README.md)，科学合同仍以[Spec](../discuss/20261113_gaussian_preview_optimization_spec.md)为准，PR #5已于2026-11-14合并，Pages工作流43556419024与线上536²/256²功能核对均通过。
 
-衍射核心用 `1/λ`、Å⁻¹，不含 `2π`。发射重心由机械 S 系的有限照明体积分得到，R_SC 只转晶格；照明模型尺寸与放大的视觉外形分开。直射参考始终投影固定光束中心线。预览和三维共用 D frame；四月 PONI/work/raw 转换仅在预设适配时做一次。默认实验室场景采用四月参照，旧合成场景保持原几何。面板运动中每秒采样最新姿态，暂停/限位后立即补最终结果，手动编辑/重新展开立即更新，相同revision不重算；关闭取消任务。调度复用单轴控制器的显式运行状态通知，不按静止防抖；晶格候选与机械照明分别缓存。1s采样不代表曝光积分，可能错过短暂反射。
+衍射核心用 `1/λ`、Å⁻¹，不含 `2π`。发射重心由机械 S 系的有限照明体积分得到，R_SC 只转晶格。三维按同一 S 系绘制活动样品，束截面取当前 `beam_size_mm`，照明近景临时隐藏坐标与方向标记。直射参考始终投影固定光束中心线。预览和三维共用 D frame；四月 PONI/work/raw 转换仅在预设适配时做一次。默认实验室场景采用四月参照，旧合成场景保持原装配。面板运动中每秒采样最新姿态，暂停/限位后立即补最终结果，手动编辑/重新展开立即更新，相同revision不重算；关闭取消任务。调度复用单轴控制器的显式运行状态通知，不按静止防抖；晶格候选与机械照明分别缓存。1s采样不代表曝光积分，可能错过短暂反射。
 
 自动HKL标签只按显示可见性筛选：`downsample`可选回调在既有面积分配遍历中用稀疏格统计每个tile自身的显示峰值，不为每个反射分配完整预览图，不借用重叠反射亮度；无回调的数值缩图合同不变。`diffraction-visibility.ts`统一图像灰度映射与标签下限16/255（经验显示规则，非检出门）；当前gray/display threshold变化会同步标签，legacy按不透明度换灰度。手动选中保留定位，列表/积分强度不筛选，关闭HKL仍隐藏所有标签；hidden_by_brightness/drawn仅是显示统计。
 

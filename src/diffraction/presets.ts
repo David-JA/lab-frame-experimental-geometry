@@ -41,7 +41,10 @@ export function withDefaultDiffractionParameters(input:SceneConfig,sampleId?:str
 }
 export function withAprilParameters(input:SceneConfig,sampleId?:string,detectorId?:string):SceneConfig {
   const c=withDefaultDiffractionParameters(input,sampleId,detectorId),p=c.diffraction!;
-  if(input.diffraction){p.show_hkl=input.diffraction.show_hkl;p.hkl_limit=input.diffraction.hkl_limit;p.reflection_model=input.diffraction.reflection_model;p.spot_diameter_invA=input.diffraction.spot_diameter_invA;}
+  if(input.diffraction){
+    p.show_hkl=input.diffraction.show_hkl;p.hkl_limit=input.diffraction.hkl_limit;p.reflection_model=input.diffraction.reflection_model;p.spot_diameter_invA=input.diffraction.spot_diameter_invA;
+    p.sample_shape=clone(input.diffraction.sample_shape);
+  }
   if(input.diffraction?.intensity_model)p.intensity_model=clone(input.diffraction.intensity_model);
   const detector=c.devices.devices.find(d=>d.id===p.detector_id)!;
   detector.detector={pixels:[4288,4288],pixel_size_mm:[0.1,0.1],provenance:'source_statement'};

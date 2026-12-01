@@ -17,11 +17,12 @@ export function lab_height_config():SceneConfig {
   const hexDevice=device('hexapod');hexDevice.visual.size_mm=[348,30,348];hexDevice.visual.upper_disc_size_mm=[260,18.2,260];hexDevice.visual.adapter_thickness_mm=15;
   hexDevice.visual.color='#DDE3E8';
   // User-specified total/widths; the internal 70/20/30 split and motors remain schematic.
-  const thetaHeight=70,xyBaseHeight=20,xyMovingHeight=30,xyHeight=xyBaseHeight+xyMovingHeight,sampleHalfHeight=device('sample').visual.size_mm[2]/2;
+  const thetaHeight=70,xyBaseHeight=20,xyMovingHeight=30,xyHeight=xyBaseHeight+xyMovingHeight;
+  const sampleCenterAboveSlide=17.5;
   const theta=device('theta'),xy=device('xy');
-  theta.visual.size_mm=[130,130,thetaHeight];theta.visual.offset_mm=[0,0,-(sampleHalfHeight+xyHeight+thetaHeight/2)];theta.visual.color='#AEB6BC';
+  theta.visual.size_mm=[130,130,thetaHeight];theta.visual.offset_mm=[0,0,-(sampleCenterAboveSlide+xyHeight+thetaHeight/2)];theta.visual.color='#AEB6BC';
   theta.visual.motor_size_mm=[60,42,40];
-  xy.visual.size_mm=[80,80,xyMovingHeight];xy.visual.offset_mm=[0,0,-(sampleHalfHeight+xyMovingHeight/2)];xy.visual.color='#D5DADD';
+  xy.visual.size_mm=[80,80,xyMovingHeight];xy.visual.offset_mm=[0,0,-(sampleCenterAboveSlide+xyMovingHeight/2)];xy.visual.color='#D5DADD';
   xy.visual.fixed_base_size_mm=[100,100,xyBaseHeight];xy.visual.motor_size_mm=[40,55,20];
   theta.description='θ圆台直径130 mm；上方固定方底座100×100 mm、移动XY滑台80×80 mm，总高120 mm（不含样品/夹具）。θ70 mm、底座20 mm、滑台30 mm及侧伸电机外壳均为示意；底座随θ旋转但不随XY平移。';
   xy.description='100 mm方底座固定在θ中心；80 mm上层随X/Y平移，底座电机随θ旋转、不随XY平移。分层厚度和电机尺寸为示意。';
@@ -38,7 +39,7 @@ export function lab_height_config():SceneConfig {
     {id:'Z0',parent:'H1',mount:{position_mm:[0,24.1,0],quaternion_xyzw:[-Math.SQRT1_2,0,0,Math.SQRT1_2]},motion:{kind:'fixed'}},
     {id:'Z1',parent:'Z0',mount:{position_mm:[0,0,0],quaternion_xyzw:[0,0,0,1]},motion:{kind:'prismatic',joint:'z_stage.z',axis:[0,0,1]}},
   );
-  frame('P0').parent='Z1';frame('P0').mount={position_mm:[0,0,thetaHeight+xyHeight+sampleHalfHeight],quaternion_xyzw:[0,0,0,1]};
+  frame('P0').parent='Z1';frame('P0').mount={position_mm:[0,0,thetaHeight+xyHeight+sampleCenterAboveSlide],quaternion_xyzw:[0,0,0,1]};
   c.devices.devices.push({id:'z_stage',type:'z_stage',output_frame:'Z1',visual:{shape:'box',size_mm:[240,240,12],color:'#252A30'},provenance:'synthetic',description:'连接六轴上转接板与XYθ平台。上下方板240×240 mm，边长按用户要求由120 mm放大两倍；高度指上下安装面间距，可调10–20 cm。板厚和剪叉轮廓为简化示意。'});
   c.assembly.joints.push({id:'z_stage.z',unit:'mm',limits:[100,200]});c.experiment_state.joints['z_stage.z']=200;
   c.experiment_state.joints['hexapod.y']=20.5;

@@ -3,6 +3,7 @@ import { detectorSupport, withDetectorSupport, withDetectorSupportPosition, load
 import { example_config, lab_height_config, diffraction_demo_config } from '../src/example';
 import { defaultDiffraction, excite, enumerateReflections, projectRay, detectorPanel, illumination, sampleSegment, DiffractionModel, HC_KEV_A } from '../src/diffraction/model';
 import { aprilPanelPose, detectorNormalDistance, withDefaultDiffractionParameters, withAprilParameters } from '../src/diffraction/presets';
+import { samplePresetShape } from '../src/diffraction/sample-models';
 
 function close(a:number[],b:number[],eps=1e-7){a.forEach((v,i)=>expect(Math.abs(v-b[i])).toBeLessThan(eps));}
 function cylinderFixture(tilt=0):SceneConfig {
@@ -81,6 +82,23 @@ describe('panel calibration isolation',()=>{
 });
 
 describe('diffraction numerical contracts DP01–DP06',()=>{
+  it('reuses the same pose and center for both sample sizes and restores the default on reset',()=>{
+    const c=lab_height_config(),p=c.diffraction!,model=new DiffractionModel(),scene=load_scene(c);
+    close(scene.get_sample_point(p.sample_id,'center').position,[0,1378,0]);
+    expect(model.compute(scene,p).illumination.status).toBe('outside');
+    p.sample_shape=samplePresetShape('large');scene.restore_state(c);
+    const light=model.compute(scene,p).illumination;
+    expect(light.status).toBe('lit');expect(light.volume_mm3).toBeGreaterThan(0);
+    close(light.centroid_lab_mm!,[0,1380,0],1e-7);
+    expect(withAprilParameters(c).diffraction!.sample_shape).toEqual(p.sample_shape);
+    const reset=withDefaultDiffractionParameters(c);
+    expect(reset.diffraction!.sample_shape).toEqual(samplePresetShape('small'));
+    scene.restore_state(reset);
+    expect(model.compute(scene,reset.diffraction!).illumination.status).toBe('outside');
+    scene.set_joint_value('hexapod.y',22.5);
+    expect(model.compute(scene,reset.diffraction!).illumination.status).toBe('lit');
+    expect(reset.assembly).toEqual(c.assembly);expect(reset.experiment_state).toEqual(c.experiment_state);
+  });
   it('uses reciprocal diameter, no 2pi, and a fixed excitation weight',()=>{
     const g:Vec3=[Math.sqrt(3)/2,0,-0.5],e=excite(g,1,0.02);
     expect(e.error_invA).toBeCloseTo(0,13);expect(e.weight).toBeCloseTo(1,12);close(e.direction_lab,[Math.sqrt(3)/2,0,0.5]);
@@ -201,8 +219,8 @@ describe('live ideal model DP07',()=>{
     expect(c.experiment_state.joints['z_stage.z']).toBe(200);expect(c.experiment_state.joints['hexapod.y']).toBe(20.5);
     expect(s.get_sample_point('sample').position[1]).toBeCloseTo(1378,8);
     expect(model.compute(s,p).illumination.status).toBe('outside');
-    // Enlarged visual body intersects the beam; the finite illumination model does not.
-    expect(1378+c.devices.devices.find(d=>d.id==='sample')!.visual.size_mm[2]/2).toBeGreaterThan(1380);
+    // Keep the legacy appearance fields for scenes without an active diffraction model.
+    expect(c.devices.devices.find(d=>d.id==='sample')!.visual.size_mm).toEqual([15,15,35]);
     expect(1378+p.sample_shape.size_mm[2]/2+p.beam_size_mm[1]/2).toBeLessThan(1380);
     s.set_joint_value('hexapod.y',22.5);
     const lit=model.compute(s,p);expect(lit.illumination.status).toBe('lit');close(lit.illumination.centroid_lab_mm!,[0,1380,0],1e-7);

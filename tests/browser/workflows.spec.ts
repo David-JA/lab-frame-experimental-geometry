@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { Buffer } from 'node:buffer';
+import type { SceneConfig } from '../../src/core';
 const state=async(page:Page)=>JSON.parse((await page.locator('#readout').getAttribute('data-state'))!);
 const diagnostics=async(page:Page)=>JSON.parse((await page.locator('#diagnostics').getAttribute('data-diagnostics'))!);
 async function closeTools(page:Page){if(await page.locator('#workspace-drawer').evaluate(el=>(el as HTMLDialogElement).open))await page.locator('#close-drawer').click();}
@@ -54,6 +55,45 @@ async function checkLabels(page:Page){
     }).toBe(true);
   }
 }
+test('Active sample uses the axes of its own mounting branch for eccentricity',async({page})=>{
+  await page.goto('http://127.0.0.1:4173/');
+  const config:SceneConfig=(await state(page)).snapshot;
+  for(const id of ['P0','P1','P2','S']){
+    const frame=structuredClone(config.assembly.frames.find(f=>f.id===id)!);
+    frame.id=id+'2';
+    if(id==='P0')frame.mount.position_mm[0]+=45;
+    else frame.parent+='2';
+    if(frame.motion.kind==='revolute')frame.motion.joint='theta2.angle';
+    if(frame.motion.kind==='xy_translation')frame.motion.joints=['xy2.x','xy2.y'];
+    config.assembly.frames.push(frame);
+  }
+  for(const id of ['theta.angle','xy.x','xy.y']){
+    const joint=structuredClone(config.assembly.joints.find(j=>j.id===id)!);
+    joint.id=id.replace('.','2.');
+    config.assembly.joints.push(joint);
+    config.experiment_state.joints[joint.id]=0;
+  }
+  for(const id of ['theta','xy','sample']){
+    const device=structuredClone(config.devices.devices.find(d=>d.id===id)!);
+    device.id+='2';device.output_frame+='2';
+    if(device.integrated_into)device.integrated_into+='2';
+    if(device.crystal)device.crystal.frame+='2';
+    config.devices.devices.push(device);
+  }
+  config.experiment_state.samples.sample2=structuredClone(config.experiment_state.samples.sample);
+  config.diffraction!.sample_id='sample2';
+  await applyConfig(page,config);
+  await expect(page.locator('#key-phi')).toHaveText('45 mm');
+  await expect(page.locator('#key-theta')).toHaveText('0 mm');
+  config.experiment_state.joints['xy2.x']=3;
+  await applyConfig(page,config);
+  await expect(page.locator('#key-theta')).toHaveText('3 mm');
+  config.diffraction!.sample_id='sample';
+  await applyConfig(page,config);
+  await expect(page.locator('#key-phi')).toHaveText('0 mm');
+  await expect(page.locator('#key-theta')).toHaveText('0 mm');
+});
+
 test('V04/V05/V12: eccentricity → centering → nested theta, actual render matrices',async({page})=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
   await page.goto('http://127.0.0.1:4173/?example=synthetic');await expect(page.locator('#readout')).toContainText('样品中心：0, 200, 0');
@@ -385,11 +425,16 @@ test('Appearance: column height is geometry-only, compact assembly and review vi
 test('Lab heights: independent Z stage in cm, stage elevation, fixed beam and snapshot restore',async({page})=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
   await page.setViewportSize({width:1062,height:956});await page.goto('http://127.0.0.1:4173/');
-  await expect(page.locator('#readout')).toContainText('样品中心：0, 1378, 0');
-  await expect(page.locator('#target-summary')).toContainText('相对光束高度 -2 mm');
+  await expect(page.locator('#readout')).toContainText('样品中心：0, 1380, 0');
+  await expect(page.locator('#target-summary')).toContainText('相对光束高度 0 mm');
+  await expect(page.locator('.scene-label-layer')).toBeHidden();
+  await page.locator('#coordinate-diagnostics').check();
+  await expect(page.locator('.scene-label-layer')).toBeVisible();
+  await page.locator('#coordinate-diagnostics').uncheck();
+  await page.locator('#camera-apparatus').click();
   await checkViewer(page);await checkLabels(page);
   const initial=(await state(page)).snapshot;
-  expect(initial.devices.devices.find((d:{id:string})=>d.id==='rotary').visual.size_mm).toEqual([450,670,450]);
+  expect(initial.devices.devices.find((d:{id:string})=>d.id==='rotary').visual.size_mm).toEqual([450,688,450]);
   const hex=initial.devices.devices.find((d:{id:string})=>d.id==='hexapod').visual;
   expect(hex.size_mm).toEqual([348,30,348]);expect(hex.upper_disc_size_mm).toEqual([260,18.2,260]);expect(hex.adapter_thickness_mm).toBe(15);
   await openDevice(page,'z_stage');const height=page.getByRole('spinbutton',{name:'z_stage.z / cm',exact:true});
@@ -400,14 +445,15 @@ test('Lab heights: independent Z stage in cm, stage elevation, fixed beam and sn
   for(const cm of [10,20]){
     await height.fill(String(cm));await height.press('Tab');
     const current=(await state(page)).snapshot;expect(current.experiment_state.joints['z_stage.z']).toBe(cm*10);
-    expect(current.assembly).toEqual(initial.assembly);await expect(page.locator('#readout')).toContainText('样品中心：0, '+(1178+cm*10)+', 0');await checkViewer(page);
+    expect(current.assembly).toEqual(initial.assembly);await expect(page.locator('#readout')).toContainText('样品中心：0, '+(1180+cm*10)+', 0');await checkViewer(page);
   }
   const revision=(await state(page)).revision;await height.fill('21');await height.press('Tab');
   await expect(height).toHaveAttribute('aria-invalid','true');expect((await state(page)).revision).toBe(revision);
   await height.fill('15');await height.press('Tab');
   await openDevice(page,'rotary');const elevation=page.getByRole('spinbutton',{name:'大样品台 · φ · 台面升高 / cm',exact:true});
+  await expect(elevation).toHaveValue('1.8');
   await elevation.fill('6');await elevation.press('Tab');
-  await expect(page.locator('#target-summary')).toContainText('相对光束高度 8 mm');await checkViewer(page);
+  await expect(page.locator('#target-summary')).toContainText('相对光束高度 -8 mm');await checkViewer(page);
   const raised=(await state(page)).snapshot,r=raised.assembly.frames.find((f:{id:string})=>f.id==='R');
   expect(r.mount.position_mm[1]).toBeCloseTo(760,8);expect(r.motion.center_mm[1]).toBeCloseTo(760,8);
   const column=raised.devices.devices.find((d:{id:string})=>d.id==='rotary').visual;
@@ -420,7 +466,7 @@ test('Lab heights: independent Z stage in cm, stage elevation, fixed beam and sn
   const viaInstall=(await state(page)).snapshot,installColumn=viaInstall.devices.devices.find((d:{id:string})=>d.id==='rotary').visual;
   expect(installColumn.size_mm[1]).toBeCloseTo(720,8);expect(750+installColumn.offset_mm[1]-installColumn.size_mm[1]/2).toBeCloseTo(0,8);
   await elevation.fill('10');await elevation.press('Tab');
-  await joint(page,'rotary.phi',37);await expect(page.locator('#readout')).toContainText('样品中心：0, 1428, 0');await checkViewer(page);
+  await joint(page,'rotary.phi',37);await expect(page.locator('#readout')).toContainText('样品中心：0, 1412, 0');await checkViewer(page);
   await applyConfig(page,initial);await openDevice(page,'z_stage');await expect(page.getByRole('spinbutton',{name:'z_stage.z / cm',exact:true})).toHaveValue('20');
   expect((await state(page)).snapshot).toEqual(initial);
   await page.locator('#camera-sample').click();await checkLabels(page);await page.screenshot({path:'artifacts/lab-height-sample.png',fullPage:true});

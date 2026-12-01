@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { detectorSupport, withDetectorSupport, withDetectorSupportPosition, load_scene, type SceneConfig, type Vec3 } from '../src/core';
 import { example_config, lab_height_config, diffraction_demo_config } from '../src/example';
 import { defaultDiffraction, excite, enumerateReflections, projectRay, detectorPanel, illumination, sampleSegment, DiffractionModel, HC_KEV_A } from '../src/diffraction/model';
-import { aprilPanelPose, detectorNormalDistance, withDefaultDiffractionParameters, withAprilParameters } from '../src/diffraction/presets';
+import { aprilPanelPose, detectorNormalDistance, withDefaultDiffractionParameters, withAprilParameters, withSampleShape } from '../src/diffraction/presets';
+import { samplePresetShape } from '../src/diffraction/sample-models';
 
 function close(a:number[],b:number[],eps=1e-7){a.forEach((v,i)=>expect(Math.abs(v-b[i])).toBeLessThan(eps));}
 function cylinderFixture(tilt=0):SceneConfig {
@@ -81,6 +82,66 @@ describe('panel calibration isolation',()=>{
 });
 
 describe('diffraction numerical contracts DP01–DP06',()=>{
+  it('seats and illuminates both laboratory models and restores the small sample on reset',()=>{
+    const small=lab_height_config(),large=withSampleShape(small,samplePresetShape('large')),model=new DiffractionModel();
+    for(const [config,height,slideTop] of [[small,200,1378.5],[large,184,1362.5]] as const){
+      const scene=load_scene(config),p=config.diffraction!;
+      close(scene.get_sample_point(p.sample_id,'center').position,[0,1380,0]);
+      expect(scene.get_world_position('xy').position[1]).toBeCloseTo(slideTop,8);
+      expect(config.experiment_state.joints).toEqual({...small.experiment_state.joints,'z_stage.z':height});
+      const light=model.compute(scene,p).illumination;
+      expect(light.status).toBe('lit');expect(light.volume_mm3).toBeGreaterThan(0);
+      close(light.centroid_lab_mm!,[0,1380,0]);
+    }
+    const april=withAprilParameters(large);
+    expect(april.diffraction!.sample_shape).toEqual(large.diffraction!.sample_shape);
+    expect(april.experiment_state).toEqual(large.experiment_state);
+    expect(april.assembly.frames.find(f=>f.id==='S')).toEqual(large.assembly.frames.find(f=>f.id==='S'));
+    expect(withDefaultDiffractionParameters(large)).toEqual(small);
+  });
+  it('preserves an eccentric tilted pose, target, orientation and beam when Z travel can compensate',()=>{
+    const scene=load_scene(lab_height_config());
+    scene.set_joint_value('rotary.phi',23);scene.set_joint_value('theta.angle',37);
+    scene.set_joint_value('xy.x',5);scene.set_joint_value('xy.y',2);
+    scene.set_platform_pose('hexapod',{translation_mm:[10,18,4],rotation_deg:[5,2,-4]});
+    const before=scene.save_state(),center=scene.get_sample_point('sample','center').position;
+    const target=scene.get_sample_point('sample','target').position,orientation=scene.get_world_orientation('sample');
+    const distance=scene.get_point_to_axis_distance({frame:'LAB',position_mm:center},scene.get_axis('rotary')).distance_mm;
+    const large=withSampleShape(before,samplePresetShape('large'));scene.restore_state(large);
+    close(scene.get_sample_point('sample','center').position,center);
+    close(scene.get_sample_point('sample','target').position,target);
+    close(scene.get_world_orientation('sample').quaternion_xyzw,orientation.quaternion_xyzw);
+    expect(scene.get_point_to_axis_distance({frame:'LAB',position_mm:center},scene.get_axis('rotary')).distance_mm).toBeCloseTo(distance,8);
+    expect(large.assembly.beam).toEqual(before.assembly.beam);
+    expect(large.experiment_state.joints).toEqual({...before.experiment_state.joints,'z_stage.z':184});
+    expect(large.experiment_state.samples).toEqual(before.experiment_state.samples);
+    expect(load_scene(JSON.parse(JSON.stringify(large))).save_state()).toEqual(large);
+  });
+  it('retains saved center-reference semantics for unmarked laboratory and synthetic configurations',()=>{
+    const legacy=lab_height_config();
+    delete legacy.assembly.sample_mount;
+    const rotary=legacy.assembly.frames.find(f=>f.id==='R')!;
+    rotary.mount.position_mm[1]=700;
+    if(rotary.motion.kind==='revolute')rotary.motion.center_mm[1]=700;
+    const column=legacy.devices.devices.find(d=>d.id==='rotary')!.visual;
+    column.size_mm[1]=670;column.offset_mm=[0,-365,0];
+    legacy.assembly.frames.find(f=>f.id==='P0')!.mount.position_mm[2]=137.5;
+    legacy.assembly.frames.find(f=>f.id==='S')!.mount.position_mm[2]=0;
+    legacy.devices.devices.find(d=>d.id==='xy')!.visual.offset_mm=[0,0,-32.5];
+    legacy.devices.devices.find(d=>d.id==='theta')!.visual.offset_mm=[0,0,-102.5];
+    const hex=legacy.assembly.frames.find(f=>f.id==='H1')!;
+    if(hex.motion.kind==='six_dof')hex.motion.pivot_mm[1]=657.5;
+    const model=new DiffractionModel(),oldScene=load_scene(legacy);
+    close(oldScene.get_sample_point('sample','center').position,[0,1378,0]);
+    expect(model.compute(oldScene,legacy.diffraction!).illumination.status).toBe('outside');
+    const legacyLarge=withSampleShape(legacy,samplePresetShape('large')),legacyLargeScene=load_scene(legacyLarge);
+    expect(model.compute(legacyLargeScene,legacyLarge.diffraction!).illumination.status).toBe('lit');
+    for(const config of [legacy,example_config()]){
+      const initial=load_scene(config),large=withSampleShape(config,samplePresetShape('large'));
+      expect(large.assembly).toEqual(config.assembly);expect(large.experiment_state).toEqual(config.experiment_state);
+      expect(load_scene(large).get_sample_point('sample','center')).toEqual(initial.get_sample_point('sample','center'));
+    }
+  });
   it('uses reciprocal diameter, no 2pi, and a fixed excitation weight',()=>{
     const g:Vec3=[Math.sqrt(3)/2,0,-0.5],e=excite(g,1,0.02);
     expect(e.error_invA).toBeCloseTo(0,13);expect(e.weight).toBeCloseTo(1,12);close(e.direction_lab,[Math.sqrt(3)/2,0,0.5]);
@@ -176,7 +237,6 @@ describe('diffraction numerical contracts DP01–DP06',()=>{
 describe('illuminated source distance',()=>{
   it('uses the illuminated centroid, follows motion, and clears absent or unresolved illumination',()=>{
     const c=lab_height_config(),f=c.assembly.frames.find(f=>f.id==='D')!;
-    c.experiment_state.joints['hexapod.y']=22.5; // Explicitly center this illuminated-source fixture.
     f.mount={position_mm:[12,-6,25],quaternion_xyzw:[0,.6,0,.8]};
     const s=load_scene(c),p=c.diffraction!,model=new DiffractionModel(),initial=model.compute(s,p);
     const panelZ=detectorSupport(c,'detector')!.frame.mount.position_mm[2]+25;
@@ -195,16 +255,17 @@ describe('illuminated source distance',()=>{
 });
 
 describe('live ideal model DP07',()=>{
-  it('keeps the corrected 670 mm base and 120 mm XYtheta 2 mm below the fixed beam until explicitly centered',()=>{
+  it('preserves a manual vertical beam miss and the known reflection after returning to the default pose',()=>{
     const c=lab_height_config(),s=load_scene(c),model=new DiffractionModel(),p=c.diffraction!;
-    expect(c.devices.devices.find(d=>d.id==='rotary')!.visual.size_mm).toEqual([450,670,450]);
+    expect(c.devices.devices.find(d=>d.id==='rotary')!.visual.size_mm).toEqual([450,688,450]);
     expect(c.experiment_state.joints['z_stage.z']).toBe(200);expect(c.experiment_state.joints['hexapod.y']).toBe(20.5);
-    expect(s.get_sample_point('sample').position[1]).toBeCloseTo(1378,8);
+    expect(s.get_sample_point('sample').position[1]).toBeCloseTo(1380,8);
+    // Keep the legacy appearance fields for scenes without an active diffraction model.
+    expect(c.devices.devices.find(d=>d.id==='sample')!.visual.size_mm).toEqual([15,15,35]);
+    s.set_joint_value('hexapod.y',18);
+    expect(s.get_sample_point('sample').position[1]+p.sample_shape.size_mm[2]/2+p.beam_size_mm[1]/2).toBeLessThan(1380);
     expect(model.compute(s,p).illumination.status).toBe('outside');
-    // Enlarged visual body intersects the beam; the finite illumination model does not.
-    expect(1378+c.devices.devices.find(d=>d.id==='sample')!.visual.size_mm[2]/2).toBeGreaterThan(1380);
-    expect(1378+p.sample_shape.size_mm[2]/2+p.beam_size_mm[1]/2).toBeLessThan(1380);
-    s.set_joint_value('hexapod.y',22.5);
+    s.set_joint_value('hexapod.y',20.5);
     const lit=model.compute(s,p);expect(lit.illumination.status).toBe('lit');close(lit.illumination.centroid_lab_mm!,[0,1380,0],1e-7);
     s.set_joint_value('rotary.phi',Math.asin(0.1265/3.59033485)*180/Math.PI);
     expect(model.compute(s,p).spots.find(spot=>spot.hkl.join()==='2,0,0')!.weight).toBeCloseTo(1,10);

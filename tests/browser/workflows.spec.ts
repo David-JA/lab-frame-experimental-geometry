@@ -345,6 +345,32 @@ test('Stage travel labels report the current LAB direction of positive motion',a
   }
 });
 
+test('Stage travel labels distinguish imported motor IDs with a shared suffix',async({page})=>{
+  await page.goto('http://127.0.0.1:4173/');
+  const config:SceneConfig=(await state(page)).snapshot;
+  const slide=config.assembly.frames.find(f=>f.id==='P2')!;
+  if(slide.motion.kind!=='xy_translation')throw Error('Expected an XY slide');
+  const motors=['motorA.pos','motorB.pos'] as const;
+  for(const [index,id] of motors.entries()){
+    const previous=slide.motion.joints[index];
+    config.assembly.joints.find(j=>j.id===previous)!.id=id;
+    config.experiment_state.joints[id]=config.experiment_state.joints[previous];
+    delete config.experiment_state.joints[previous];
+    slide.motion.joints[index]=id;
+  }
+  await applyConfig(page,config);
+  await openDevice(page,'theta');
+  const select=page.locator('#motion-theta').getByRole('combobox',{name:'连续运动轴'});
+  for(const id of motors){
+    const name='台面 pos（'+id+'）';
+    const input=page.getByRole('spinbutton',{name:name+' 行程 / mm',exact:true});
+    await expect(input).toHaveAttribute('data-joint',id);
+    await expect(input.locator('..').locator('.parameter-name')).toHaveText(name+' 行程 / mm');
+    await select.selectOption({label:name});
+    await expect(select).toHaveValue(id);
+  }
+});
+
 test('Integrated XYtheta: one shared installation, a locked centered base and three internal joints',async({page})=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
   await page.setViewportSize({width:1062,height:956});await page.goto('http://127.0.0.1:4173/?example=synthetic');

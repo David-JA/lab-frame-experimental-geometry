@@ -18,6 +18,18 @@ function labDirectionLabel(vector:Vec3):string {
   }
   return 'LAB (X, Y, Z) = ('+xyz(vector)+')';
 }
+
+function tableAxisLabels(jointIds:string[]):Map<string,string> {
+  const channels=jointIds.map(id=>{
+    const channel=id.split('.').at(-1)||id;
+    return /^[xy]$/i.test(channel)?channel.toUpperCase():channel;
+  });
+  return new Map(jointIds.map((id,index)=>{
+    const channel=channels[index];
+    const repeated=channels.indexOf(channel)!==channels.lastIndexOf(channel);
+    return [id,'台面 '+channel+(repeated?'（'+id+'）':'')];
+  }));
+}
 export class DeviceControls {
   #refresh:(()=>void)[]=[];
   #cards=new Map<string,HTMLDetailsElement>();#rows=new Map<string,HTMLButtonElement>();#aliases=new Map<string,string>();
@@ -171,6 +183,10 @@ export class DeviceControls {
         const input=number('台面升高 / cm',deviceName(d)+' · 台面升高 / cm',()=>(scene.save_state().assembly.frames.find(x=>x.id===f.id)!.mount.position_mm[1]-e.base_mount_y_mm)/10,motion,value=>writeElevation(value*10));input.min='0';input.max=String(e.travel_mm/10);
         axes.push({id:d.id+'.elevation',label:'台面升高',unit:'mm',limits:[0,e.travel_mm],read:()=>(scene.save_state().assembly.frames.find(x=>x.id===f.id)!.mount.position_mm[1]-e.base_mount_y_mm),write:writeElevation});
       }
+      const tableLabels=tableAxisLabels(members.flatMap(member=>{
+        const motion=frames.get(member.output_frame)!.motion;
+        return motion.kind==='xy_translation'?motion.joints:[];
+      }));
       for(const member of members){
         const mf=frames.get(member.output_frame)!;
         const group=members.length>1?detail('part-'+member.id,member.type==='theta'?'θ 旋转':'XY 平移 · 内部行程',motion,true,'sub-block'):motion;
@@ -181,7 +197,7 @@ export class DeviceControls {
           const j=c.assembly.joints.find(j=>j.id===id)!;
           const centimeters=member.type==='z_stage',scale=centimeters?10:1,unit=centimeters?'cm':j.unit==='deg'?'°':j.unit;
           const channel=id.split('.').at(-1)!;
-          const tableAxis=mf.motion.kind==='xy_translation'?'台面 '+(/^[xy]$/i.test(channel)?channel.toUpperCase():channel):undefined;
+          const tableAxis=tableLabels.get(id);
           const stageLabel=tableAxis?tableAxis+' 行程':centimeters?'升降台高度':undefined;
           const label=(stageLabel??channel)+' / '+unit;
           if(member.integrated_into&&id===joints[0])text('p','X/Y 沿 '+mf.parent+' 中配置的方向移动上方滑台与样品，不移动一体台的固定基座。',group,'small');

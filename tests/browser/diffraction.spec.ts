@@ -6,9 +6,9 @@ for(const first of ['gaussian_3d','uniform_sphere_3d']){
     const panel=page.locator('#diffraction-panel'),select=page.locator('#dp-intensity');
     const snapshot=()=>page.locator('#readout').evaluate(el=>JSON.parse(el.dataset.state!).snapshot);
     const before=await snapshot();
-    if(first==='uniform_sphere_3d'){
-      await page.locator('#dp-diameter').fill('0.001');await page.locator('#dp-diameter').press('Tab');
-    }
+    await expect(select).toHaveValue('gaussian_3d');
+    expect(await select.locator('option').evaluateAll(opts=>opts.map(o=>(o as HTMLOptionElement).value))).toEqual(['gaussian_3d','uniform_sphere_3d']);
+    expect(before.diffraction.intensity_model).toMatchObject({kind:'gaussian_3d',sigma_g_invA:.02,gray_max:.12});
     const visibleFrame=async()=>{
       await expect(panel).toHaveAttribute('data-integration','resolved');
       // Read the intensity raster alone. Labels and the direct-beam cross cannot pass this test.
@@ -21,7 +21,8 @@ for(const first of ['gaussian_3d','uniform_sphere_3d']){
       expect(peak).toBeGreaterThan(200);expect(peak).toBeLessThan(255);
       await expect(panel.locator('.diffraction-hkl-label')).toHaveCount(8);
     };
-    await select.selectOption(first);await visibleFrame();
+    if(first==='uniform_sphere_3d')await select.selectOption(first);
+    await visibleFrame();
     const initial=await snapshot();
     expect(initial.assembly).toEqual(before.assembly);expect(initial.experiment_state).toEqual(before.experiment_state);
     await page.locator('#dp-spots').selectOption('2,0,0');await page.locator('#dp-lock').click();
@@ -38,10 +39,7 @@ for(const first of ['gaussian_3d','uniform_sphere_3d']){
     await page.locator('#dp-spots').selectOption('2,0,0');await page.locator('#dp-lock').click();
     await expect(page.locator('#dp-region')).toHaveAttribute('data-state','resolved');
     expect(Number(await localGray.inputValue())).toBeLessThan(.01);
-    await select.selectOption('legacy');
-    if(first==='uniform_sphere_3d')await expect(page.locator('#dp-diameter')).toHaveValue('0.001');
     await select.selectOption(first);
-    await page.locator('#dp-lock').click();
     await expect(localGray).toHaveValue('12');
     await expect(width).toHaveValue(changed);await expect(page.locator('#dp-gray-max')).toHaveValue('12');
     await page.locator('#dp-display-threshold').fill('50');await page.locator('#dp-display-threshold').press('Tab');
@@ -54,21 +52,38 @@ for(const first of ['gaussian_3d','uniform_sphere_3d']){
   });
 }
 
-test('A Gaussian configuration round trip retains the legacy diameter without using it for the sphere preset',async({page})=>{
+test('old snapshots preview as Gaussian without rewriting source data or reusing the old spot diameter',async({page})=>{
   await page.goto('http://127.0.0.1:4173/');await page.locator('#open-diffraction').click();
-  const select=page.locator('#dp-intensity'),diameter=page.locator('#dp-diameter');
-  await diameter.fill('0.001');await diameter.press('Tab');await select.selectOption('gaussian_3d');
-  await page.locator('#open-config').click();
-  await page.locator('#json-settings').evaluate(el=>(el as HTMLDetailsElement).open=true);
-  await page.locator('#show-current').click();
-  const exported=JSON.parse(await page.locator('#config').inputValue()).diffraction;
-  expect(exported.intensity_model.kind).toBe('gaussian_3d');expect(exported.spot_diameter_invA).toBe(.001);
-  await page.locator('#restore').click();await page.locator('#close-drawer').click();
-  await select.selectOption('uniform_sphere_3d');await expect(diameter).toHaveValue('0.1');
+  const select=page.locator('#dp-intensity'),panel=page.locator('#diffraction-panel');
+  const snapshot=()=>page.locator('#readout').evaluate(el=>JSON.parse(el.dataset.state!).snapshot);
+  const restore=async(c:unknown)=>{
+    await page.locator('#open-config').click();
+    await page.locator('#json-settings').evaluate(el=>(el as HTMLDetailsElement).open=true);
+    await page.locator('#config').fill(JSON.stringify(c));await page.locator('#restore').click();
+    await page.locator('#close-drawer').click();
+  };
+  const original=await snapshot(),old=structuredClone(original);
+  delete old.diffraction.intensity_model;old.diffraction.spot_diameter_invA=.001;
+  await restore(old);await expect(select).toHaveValue('gaussian_3d');
+  await expect(panel).toHaveAttribute('data-integration','resolved');
+  await expect(page.locator('#dp-sigma')).toHaveValue('0.02');
   await expect(page.locator('.diffraction-hkl-label')).toHaveCount(8);
-  await select.selectOption('legacy');await expect(diameter).toHaveValue('0.001');
-  await select.selectOption('gaussian_3d');await page.locator('#dp-match-width').click();
-  await select.selectOption('legacy');await expect(diameter).toHaveValue('0.001');
+  await page.locator('#dp-spots').selectOption('2,0,0');await page.locator('#dp-lock').click();
+  await expect(page.locator('#dp-region')).toHaveAttribute('data-state','resolved');
+  expect(await snapshot()).toEqual(old);
+  await page.locator('#dp-lock').click();await select.selectOption('uniform_sphere_3d');
+  await expect(page.locator('#dp-diameter')).toHaveValue('0.1');
+  await expect(page.locator('.diffraction-hkl-label')).toHaveCount(8);
+  await select.selectOption('gaussian_3d');
+  expect((await snapshot()).diffraction.spot_diameter_invA).toBe(.001);
+  const explicit=structuredClone(original);
+  explicit.diffraction.intensity_model={kind:'uniform_sphere_3d',gray_max:.018};explicit.diffraction.spot_diameter_invA=.04;
+  await restore(explicit);
+  await expect(select).toHaveValue('uniform_sphere_3d');await expect(page.locator('#dp-gray-max')).toHaveValue('0.018');
+  await expect(page.locator('#dp-diameter')).toHaveValue('0.04');expect(await snapshot()).toEqual(explicit);
+  delete old.diffraction;await restore(old);
+  await expect(select).toHaveValue('gaussian_3d');await expect(panel).toHaveAttribute('data-integration','resolved');
+  expect((await snapshot()).diffraction).toBeUndefined();
 });
 
 test('Broad-spot usability: adaptive grouping, honest raw mode, matching and one-shot brightness',async({page})=>{
@@ -121,13 +136,12 @@ test('Issue 3 A: 3D integrated modes preserve fixed scale, raw totals, configura
   await apply(moved);await expect(panel).toHaveAttribute('data-integration','resolved');expect((await result()).raw_sum).toBeLessThan(centredSum);expect((await result()).gray_max).toBe(25);await apply(centred);
   await page.locator('#dp-spots').selectOption('2,0,0');await expect(page.locator('#dp-detail')).toContainText('原始像素和');
   await panel.evaluate(el=>el.scrollTop=0);await page.screenshot({path:'artifacts/issue3-forward/ui-desktop.png'});
-  await page.locator('#dp-intensity').selectOption('legacy');expect((await snapshot()).diffraction.intensity_model).toBeUndefined();
-  await page.locator('#dp-intensity').selectOption('gaussian_3d');await expect(page.locator('#dp-sigma')).toHaveValue('0.0004');
-  // Use a narrow integrated sphere to exercise the raw-pixel path independently of legacy.
+  // Use a narrow integrated sphere to exercise the raw-pixel path as well.
   await page.locator('#dp-intensity').selectOption('uniform_sphere_3d');await page.locator('#dp-diameter').fill('0.0008');await page.locator('#dp-diameter').press('Tab');
   await expect(panel).toHaveAttribute('data-integration','resolved');
   await expect(page.locator('#dp-sigma')).toBeDisabled();expect((await result()).raw_sum).toBeGreaterThan(0);
-  await page.locator('#dp-intensity').selectOption('gaussian_3d');await page.locator('#dp-reset').click();await expect(page.locator('#dp-intensity')).toHaveValue('gaussian_3d');await expect(page.locator('#dp-sigma')).toHaveValue('0.02');
+  await page.locator('#dp-intensity').selectOption('gaussian_3d');await expect(page.locator('#dp-sigma')).toHaveValue('0.0004');
+  await page.locator('#dp-reset').click();await expect(page.locator('#dp-intensity')).toHaveValue('gaussian_3d');await expect(page.locator('#dp-sigma')).toHaveValue('0.02');
   await page.locator('#dp-gray-max').fill('25');await page.locator('#dp-gray-max').press('Tab');
   await page.setViewportSize({width:390,height:844});await panel.evaluate(el=>el.scrollTop=0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:'artifacts/issue3-forward/ui-mobile.png',fullPage:true});
@@ -158,12 +172,13 @@ test('DP07–DP09: live diffraction, scene parameters, no illumination, restore 
   await page.locator('#dp-demo').click();
   await expect(panel).toHaveAttribute('data-illumination','lit');
   await expect(page.locator('#dp-spots')).toContainText('(2 0 0)');
-  const graySpot=panel.locator('.diffraction-spot[data-hkl="2,0,0"]');
+  await expect(panel.locator('.diffraction-spot')).toHaveCount(0);
+  const raster=panel.locator('.diffraction-intensity'),originalMap=await raster.getAttribute('href');
   await expect(page.locator('#dp-plot > rect').first()).toHaveAttribute('fill','#000000');
   await expect(panel.locator('.diffraction-key')).toContainText('越亮');
-  await expect(graySpot).toHaveAttribute('fill','#f2f2f2');const originalOpacity=await graySpot.getAttribute('fill-opacity');
+  expect(originalMap).toMatch(/^data:image/);
   await page.locator('#dp-spots').selectOption('2,0,0');await expect(page.locator('#dp-detail')).toContainText('原始像素');
-  await expect(graySpot).toHaveAttribute('fill','#f2f2f2');await expect(graySpot).toHaveAttribute('fill-opacity',originalOpacity!);await expect(panel.locator('.diffraction-selection')).toHaveCount(0);
+  expect(await raster.getAttribute('href')).toBe(originalMap);await expect(panel.locator('.diffraction-selection')).toHaveCount(0);
   await page.locator('#dp-energy').fill('110');await page.locator('#dp-energy').press('Tab');
   await expect(page.locator('#dp-energy')).toHaveValue('110');
   await page.locator('#dp-energy').fill('0');await page.locator('#dp-energy').press('Tab');
@@ -177,7 +192,8 @@ test('DP07–DP09: live diffraction, scene parameters, no illumination, restore 
   const result=()=>panel.evaluate(el=>JSON.parse((el as HTMLElement).dataset.result!));
   const first=(await result()).spots.find((s:{hkl:number[]})=>s.hkl.join()==='2,0,0');
   await positionSupport(page,'Z',1600);
-  await expect.poll(async()=>(await result()).spots.find((s:{hkl:number[]})=>s.hkl.join()==='2,0,0').u).not.toBeCloseTo(first.u,2);
+  await expect(panel).toHaveAttribute('data-integration','resolved');
+  expect((await result()).spots.find((s:{hkl:number[]})=>s.hkl.join()==='2,0,0').u).not.toBeCloseTo(first.u,2);
   expect((await current()).assembly.frames.find((f:{id:string})=>f.id==='D_support').mount.position_mm[2]).toBe(1600);
   await page.locator('#dp-advanced').evaluate(el=>(el as HTMLDetailsElement).open=true);
   await page.locator('#dp-cell-a').fill('4');await page.locator('#dp-cell-a').press('Enter');
@@ -192,6 +208,7 @@ test('DP07–DP09: live diffraction, scene parameters, no illumination, restore 
   const skewEdited=await current();expect(skewEdited.devices.devices.find((d:{id:string})=>d.id==='sample').crystal.cell).toEqual({...skew.devices.devices.find((d:{id:string})=>d.id==='sample').crystal.cell,a:4.1});
   expect(skewEdited.experiment_state).toEqual(skew.experiment_state);expect(await page.locator('#dp-spacing').evaluate(el=>el.tagName)).toBe('OUTPUT');
   await page.locator('#dp-demo').click();await expect(page.locator('#dp-spots')).toContainText('(2 0 0)');
+  await page.locator('#dp-intensity').selectOption('uniform_sphere_3d');
   await page.locator('#dp-diameter').fill('0.001');await page.locator('#dp-diameter').press('Tab');
   expect((await current()).diffraction.spot_diameter_invA).toBe(0.001);
   await page.locator('#expand-devices').click();await page.locator('.device-tree-row[data-device="rotary"]').click();
@@ -228,8 +245,11 @@ test('Diffraction inputs: unit steps preserve fractional values and small-unit f
     await input.press('ArrowDown');await input.press('Tab');
     expect(Number(await input.inputValue())).toBeCloseTo(initial,7);
   }
+  await page.locator('#dp-intensity').selectOption('uniform_sphere_3d');
   const diameter=page.locator('#dp-diameter');await diameter.press('ArrowUp');await diameter.press('Tab');await expect(diameter).toHaveValue('0.11');
-  await diameter.press('ArrowDown');await diameter.press('Tab');await expect(diameter).toHaveValue('0.1');
+  // Step size is 10% of the current sphere diameter.
+  await diameter.press('ArrowDown');await diameter.press('Tab');await expect(diameter).toHaveValue('0.099');
+  await diameter.fill('0.1');await diameter.press('Tab');await expect(diameter).toHaveValue('0.1');
   await diameter.fill('0');await diameter.press('Tab');await expect(diameter).toHaveValue('0.1');
   await page.locator('#dp-advanced').evaluate(el=>(el as HTMLDetailsElement).open=true);
   await page.locator('#dp-shape').selectOption('box');
@@ -376,7 +396,9 @@ test('Laboratory heights: manual six-axis offset moves the seated sample off the
   await page.locator('.device-tree-row[data-device="hexapod"]').click();
   const y=page.locator('[data-joint="hexapod.y"]');await expect(y).toHaveValue('20.5');
   await expect(page.locator('#dp-light-info')).toContainText('高度 0 mm');
-  await expect(panel).toHaveAttribute('data-spot-count','8');
+  // Gaussian tails also reach the panel. The eight bright labels are a display subset.
+  await expect(panel).toHaveAttribute('data-spot-count','32');
+  await expect(panel.locator('.diffraction-hkl-label')).toHaveCount(8);
   await page.locator('.device-tree-row[data-device="rotary"]').click();
   const phi=page.locator('[data-joint="rotary.phi"]');await phi.fill(String(Math.asin(0.1265/3.59033485)*180/Math.PI));await phi.press('Tab');
   await expect(page.locator('#dp-spots')).toContainText('(2 0 0)');await page.locator('#camera-apparatus').click();
@@ -488,11 +510,12 @@ test('Sample remount preserves eccentricity and uses actual stage travel at the 
   await expect(panel).toHaveAttribute('data-illumination','outside');
 });
 
-test('Moving preview: samples once per second before pausing, then flushes the final pose',async({page})=>{
+test('Uniform sphere preview: samples once per second before pausing, then flushes the final pose',async({page})=>{
   test.setTimeout(90000); // Synthetic clock advances hundreds of rendered frames on software WebGL.
   await page.clock.install({time:new Date('2026-11-11T00:00:00Z')});await page.clock.pauseAt(new Date('2026-11-11T00:00:01Z'));
   await page.goto('http://127.0.0.1:4173/');await page.locator('#open-diffraction').click();
   await page.locator('.device-tree-row[data-device="rotary"]').click();
+  await page.locator('#dp-intensity').selectOption('uniform_sphere_3d');
   const panel=page.locator('#diffraction-panel'),bar=page.locator('#device-rotary .motion-runner');
   const previewRevision=async()=>Number(await panel.getAttribute('data-revision'));
   const sceneRevision=()=>page.locator('#readout').evaluate(el=>JSON.parse((el as HTMLElement).dataset.state!).revision);
@@ -524,11 +547,12 @@ test('Detector support X/Z positioning preserves calibration and reports normal 
   };
   const custom=await current(),panelFrame=custom.assembly.frames.find((f:{id:string})=>f.id==='D');
   panelFrame.mount={position_mm:[12,-6,25],quaternion_xyzw:[0,0.6,0,0.8]};await apply(custom);
-  const distance=page.locator('#dp-normal-distance'),initial=Number(await distance.textContent());
+  const distance=page.locator('#dp-normal-distance');
+  await expect(distance).not.toHaveText('—');const initial=Number(await distance.textContent());
   expect(await distance.evaluate(el=>el.tagName)).toBe('OUTPUT');await expect(page.locator('#dp-distance')).toHaveCount(0);
   const support=custom.assembly.frames.find((f:{id:string})=>f.id==='D_support');
   await positionSupport(page,'X',support.mount.position_mm[0]+40);await positionSupport(page,'Z',support.mount.position_mm[2]+100);
-  expect(Number(await distance.textContent())-initial).toBeCloseTo(66.4,5);
+  await expect.poll(async()=>Number(await distance.textContent())-initial).toBeCloseTo(66.4,5);
   const moved=await current();expect(moved.assembly.frames.find((f:{id:string})=>f.id==='D').mount).toEqual(panelFrame.mount);
   expect(moved.experiment_state).toEqual(custom.experiment_state);expect(moved.devices).toEqual(custom.devices);
   const x=page.getByRole('spinbutton',{name:'探测器支撑架 · LAB X / mm',exact:true});
@@ -565,18 +589,18 @@ test('Illuminated centroid distance follows manual and continuous motion, with n
   config.experiment_state.joints['hexapod.y']=21;
   await page.locator('#open-config').click();await page.locator('#json-settings').evaluate(el=>(el as HTMLDetailsElement).open=true);await page.locator('#config').fill(JSON.stringify(config));await page.locator('#restore').click();await page.locator('#close-drawer').click();
   const readout=page.locator('#dp-normal-distance'),calibration=page.locator('#dp-calibration-distance');
-  await expect(readout).toHaveAttribute('aria-label','受照体积重心到平板的垂直距离');const initial=Number(await readout.textContent()),reference=await calibration.textContent();
+  await expect(readout).toHaveAttribute('aria-label','受照体积重心到平板的垂直距离');await expect(readout).not.toHaveText('—');const initial=Number(await readout.textContent()),reference=await calibration.textContent();
   await page.locator('.device-tree-row[data-device="hexapod"]').click();
   const joint=async(id:string,value:number)=>{const input=page.locator('[data-joint="'+id+'"]');await input.fill(String(value));await input.press('Tab');};
-  await joint('hexapod.z',30);expect(initial-Number(await readout.textContent())).toBeCloseTo(8.4,6);
-  await joint('hexapod.x',.5);expect((await result()).source[0]).toBeCloseTo(.25,8);
+  await joint('hexapod.z',30);await expect.poll(async()=>initial-Number(await readout.textContent())).toBeCloseTo(8.4,6);
+  await joint('hexapod.x',.5);await expect.poll(async()=>(await result()).source?.[0]??0).toBeCloseTo(.25,8);
   expect(initial-Number(await readout.textContent())).toBeCloseTo(8.64,6);await expect(calibration).toHaveText(reference!);
   const bar=page.locator('#device-hexapod .motion-runner');await bar.getByRole('combobox').selectOption('hexapod.z');await bar.getByRole('textbox').fill('+2');
   const before=Number(await readout.textContent());await bar.locator('button').click();await page.clock.runFor(1100);
   await expect(bar.locator('button')).toHaveText('暂停');expect(Number(await readout.textContent())).toBeLessThan(before-.4);
   expect(Number(await readout.textContent())).toBeCloseTo((await result()).source_normal_distance_mm,7);
   await bar.locator('button').click();const stopped=await snapshot();
-  expect(initial-Number(await readout.textContent())).toBeCloseTo(.24+.28*stopped.experiment_state.joints['hexapod.z'],6);
+  await expect.poll(async()=>initial-Number(await readout.textContent())).toBeCloseTo(.24+.28*stopped.experiment_state.joints['hexapod.z'],6);
   await joint('hexapod.x',5);await expect(page.locator('#diffraction-panel')).toHaveAttribute('data-illumination','outside');await expect(readout).toHaveText('—');await expect(calibration).toHaveText(reference!);
   await joint('hexapod.x',0);await expect(readout).not.toHaveText('—');
   await readout.scrollIntoViewIfNeeded();await page.screenshot({path:'artifacts/illuminated-distance-desktop.png'});

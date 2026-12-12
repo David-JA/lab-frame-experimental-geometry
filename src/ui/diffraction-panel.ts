@@ -1,9 +1,9 @@
 import type { Scene } from '../core/scene';
 import type { DiffractionSettings, IntensityModel, SceneConfig, Vec3 } from '../core/types';
 import { lattice, inverseTranspose, mat3Vector, norm } from '../core/math';
-import { defaultDiffraction, detectorPanel, DiffractionModel, effectiveDiffraction, HC_KEV_A, isCubic, projectRay, type Preview, type Spot } from '../diffraction/model';
+import { defaultDiffraction, detectorPanel, DiffractionModel, HC_KEV_A, isCubic, projectRay, type Preview, type Spot } from '../diffraction/model';
 import { sampleShapeText } from '../diffraction/sample-models';
-import { withAprilParameters, withDefaultDiffractionParameters, detectorNormalDistance, withSampleShape, previewIntensity, previewPresets } from '../diffraction/presets';
+import { withAprilParameters, withDefaultDiffractionParameters, detectorNormalDistance, withSampleShape, withPreviewModel, previewIntensity, previewPresets } from '../diffraction/presets';
 import { adjustSampleMount } from '../diffraction/sample-mount';
 import { detectorSupport, withDetectorSupport } from '../core/detector-support';
 import { diffraction_demo_config } from '../example';
@@ -21,7 +21,7 @@ type DisplayRaster=Pick<Raster,'pixels'|'peaks'|'grid'>&Partial<Raster>&{image?:
 const NS='http://www.w3.org/2000/svg';
 const numberText=(v:number,digits=4)=>Number(v.toFixed(digits)).toString();
 const hklText=(s:Spot)=>'('+s.hkl.join(' ')+')';
-type Mode=IntensityModel['kind']|'legacy';
+type Mode=IntensityModel['kind'];
 export function formatIntegrationFailure(reason?:string):string {
   const roi=reason?.match(/ROI needs (\d+) integration cells \((\d+) raw pixels\); remaining frame budget (\d+)/);
   if(roi)return `当前斑覆盖 ${roi[2]} 个原始像素，需 ${roi[1]} 个积分单元；整帧剩余预算 ${roi[3]} 个单元。`;
@@ -40,14 +40,14 @@ export class DiffractionPanel {
   #model=new DiffractionModel();#open=false;#formKey='';#selected='';#result?:DisplayPreview;#refresh:PreviewRefresh;
   #queue=new PreviewQueue();#raster?:DisplayRaster;#key='';#session=0;#pending=false;
   #expanded=false;#activeScene?:Scene;#sampleInfo='';#requestCount=0;
-  #modes=new Map<Mode,{diameter:number;model?:IntensityModel;origin:string}>();
+  #modes=new Map<Mode,{diameter:number;model:IntensityModel;origin:string}>();
   #view:DiffractionViewport;#region:DetectorRegion;#moving=false;
   #grayTagValue?:number;#grayOrigin='既有配置/初值';
   constructor(private host:HTMLElement,private entry:HTMLButtonElement,private getScene:()=>Scene,private apply:(next:SceneConfig)=>boolean){
     this.#refresh=new PreviewRefresh(()=>this.getScene().revision,()=>this.refresh());
     host.className='diffraction-panel';host.hidden=true;host.setAttribute('aria-label','衍射预览');
     host.innerHTML=`<div class="diffraction-heading"><div><h2>衍射预览</h2><span class="small">理想单晶 · 当前姿态</span></div><div class="diffraction-heading-actions"><button id="dp-reset" title="恢复默认衍射参数与小样品，保留晶体取向；实验室装样按需补偿高度">复位</button><button id="dp-close" aria-label="收起衍射预览">收起</button></div></div>
-<label class="parameter">斑形与信号模型<select id="dp-intensity"><option value="legacy">圆斑示意（旧）</option><option value="gaussian_3d">三维高斯（像素积分）</option><option value="uniform_sphere_3d">三维均匀球（像素积分）</option></select></label>
+<label class="parameter">斑形与信号模型<select id="dp-intensity"><option value="gaussian_3d">三维高斯（像素积分）</option><option value="uniform_sphere_3d">三维均匀球（像素积分）</option></select></label>
 <div id="dp-intensity-fields" class="diffraction-fields">
 <label id="dp-sigma-field">高斯 σ_g / Å⁻¹<input id="dp-sigma" type="number" min="0" step="0.0001"></label>
 <label id="dp-diameter-field"><span>倒易斑点直径 / ${math(String.raw`\text{\AA}^{-1}`,'Å⁻¹')}</span><input id="dp-diameter" type="number" min="0" max="0.2" step="0.01"></label>
@@ -93,11 +93,11 @@ export class DiffractionPanel {
 <label class="parameter">样品形状<select id="dp-shape"><option value="cylinder">圆柱</option><option value="box">长方体</option></select></label>
 <div class="diffraction-fields"><label id="dp-size-x-label">直径 / mm<input id="dp-size-x" type="number" min="0.0001" max="10000" step="any"></label><label id="dp-size-y-label">Y 尺寸 / mm<input id="dp-size-y" type="number" min="0.0001" max="10000" step="any"></label><label>Z 高度 / mm<input id="dp-size-z" type="number" min="0.0001" max="10000" step="any"></label><label>光束宽 / mm<input id="dp-beam-x" type="number" min="0.0001" max="100" step="any"></label><label>光束高 / mm<input id="dp-beam-y" type="number" min="0.0001" max="100" step="any"></label><label>每轴最大 |hkl|<input id="dp-limit" type="number" min="1" max="12" step="1"></label></div><button id="dp-apply-shape">应用照明与范围</button>
 <p id="dp-source" class="small"></p></details>
-<details class="info-card" id="dp-reference"><summary>参照参数与示例</summary><p class="small">四月参照：${math(String.raw`\lambda=0.1265\,\text{\AA}`,'λ=0.1265 Å')}，约 98.0112 keV；${math('4288^2','4288²')} / 0.1 mm 像素，含标定倾角。${math(String.raw`a=3.59033485\,\text{\AA}`,'a=3.59033485 Å')} 是借用的晶格参考。倒易直径默认 ${math(String.raw`0.1\,\text{\AA}^{-1}`,'0.1 Å⁻¹')}，可调。</p><p class="small">标定参考点到平板的垂直距离：<output id="dp-calibration-distance" aria-label="标定参考点到平板的垂直距离">—</output> mm，对应 pyFAI 的 dist。标定参考点固定，不随样品移动。</p><button id="dp-april">采用四月参照参数</button><p class="small">保留样品形状、尺寸、取向与装置姿态。更新平板标定、像素配置、能量和晶格，光束截面设为 0.2 × 0.2 mm。</p>
-<h3>低阶带轴骨架参考</h3><p id="dp-skeleton-context" class="small"></p><p class="small">按理想 FCC、样品位于固定标定参考点、${math('[100]','[100]')} 或 ${math('[110]','[110]')} 正对光束且 ${math('[001]','[001]')} 向上计算，不改变当前姿态。临界直径只表示模型允许反射出现，不是实测峰宽；表中仅检查斑点中心是否落在面板内。</p>
+<details class="info-card" id="dp-reference"><summary>参照参数与示例</summary><p class="small">四月参照：${math(String.raw`\lambda=0.1265\,\text{\AA}`,'λ=0.1265 Å')}，约 98.0112 keV；${math('4288^2','4288²')} / 0.1 mm 像素，含标定倾角。${math(String.raw`a=3.59033485\,\text{\AA}`,'a=3.59033485 Å')} 是借用的晶格参考。均匀球的倒易直径默认 ${math(String.raw`0.1\,\text{\AA}^{-1}`,'0.1 Å⁻¹')}，可调。</p><p class="small">标定参考点到平板的垂直距离：<output id="dp-calibration-distance" aria-label="标定参考点到平板的垂直距离">—</output> mm，对应 pyFAI 的 dist。标定参考点固定，不随样品移动。</p><button id="dp-april">采用四月参照参数</button><p class="small">保留样品形状、尺寸、取向与装置姿态。更新平板标定、像素配置、能量和晶格，光束截面设为 0.2 × 0.2 mm。</p>
+<h3>低阶带轴骨架参考</h3><p id="dp-skeleton-context" class="small"></p><p class="small">按理想 FCC、样品位于固定标定参考点、${math('[100]','[100]')} 或 ${math('[110]','[110]')} 正对光束且 ${math('[001]','[001]')} 向上计算，不改变当前姿态。临界直径仅适用于均匀球。高斯峰没有硬边界，不能用这一阈值判断高斯峰是否可见。表中仅检查反射中心是否落在面板内。</p>
 <table class="diffraction-reference-table"><thead><tr><th>带轴 / 反射组</th><th>临界直径<br>${math(String.raw`\text{\AA}^{-1}`,'Å⁻¹')}</th><th>面板内<br>中心数</th></tr></thead><tbody id="dp-skeleton-rows"></tbody></table><p id="dp-skeleton-result" class="small"></p>
 <button id="dp-demo">载入理想对中示例（替换当前配置）</button><p class="small">示例采用合成装配与取向，可看到 (200) 反射；不是四月实测姿态。</p></details>
-<p id="dp-caveat" class="small diffraction-caveat">近似模型：均匀光束、单点发射、有限倒易球局部截面。用途是检查几何变化，不替代标定或实测信号。</p>`;
+<p id="dp-caveat" class="small diffraction-caveat">采用均匀光束与受照重心单点发射模型。积分结果为单位曝光的相对信号，不能直接换算为实测计数。</p>`;
     entry.setAttribute('aria-controls',host.id);entry.setAttribute('aria-expanded','false');entry.onclick=()=>this.setOpen(!this.#open);
     this.#view=new DiffractionViewport(host,key=>this.selectSpot(key),()=>this.#region.changed());
     this.#region=new DetectorRegion(host,this.#view,this.#queue,()=>this.draw(),formatIntegrationFailure);
@@ -106,14 +106,14 @@ export class DiffractionPanel {
     this.el('large').addEventListener('cancel',e=>{e.preventDefault();this.expand(false);});
     this.el('close').onclick=()=>this.setOpen(false);
     this.el('reset').onclick=()=>this.edit(c=>{
-      const p=this.parameters(c);if(!p)throw new Error('请先选择样品与探测器。');
+      const p=c.diffraction;if(!p)throw new Error('请先选择样品与探测器。');
       const next=withDefaultDiffractionParameters(c,p.sample_id,p.detector_id);
       for(const id of ['h','k','l'])this.el<HTMLInputElement>(id).value='1';
       this.resetPreviewSession();return next;
     });
     this.el<HTMLInputElement>('energy').onchange=()=>this.settingsEdit(p=>p.energy_keV=this.num('energy'));
     this.el<HTMLInputElement>('cell-a').onchange=()=>this.edit(c=>{
-      const p=this.parameters(c);if(!p)throw new Error('请先选择样品与探测器。');
+      const p=c.diffraction;if(!p)throw new Error('请先选择样品与探测器。');
       const cell=c.devices.devices.find(d=>d.id===p.sample_id)!.crystal!.cell,a=this.num('cell-a');
       if(!Number.isFinite(a)||a<=0)throw new Error('晶格常数 a 需要是大于 0 的有限数值。');
       if(isCubic(cell))cell.b=cell.c=a;cell.a=a;c.diffraction=p;return c;
@@ -124,11 +124,9 @@ export class DiffractionPanel {
       const kind=this.el<HTMLSelectElement>('intensity').value as Mode;
       this.rememberMode(p);
       const saved=this.#modes.get(kind);
-      // Legacy and the integrated sphere share one snapshot field, but each
-      // should recover its own diameter when selected again in this session.
-      if(kind==='uniform_sphere_3d')p.spot_diameter_invA=saved?.diameter??previewPresets.uniform_sphere_3d.diameter;
-      else p.spot_diameter_invA=this.#modes.get('legacy')?.diameter??p.spot_diameter_invA;
-      if(kind==='legacy'){delete p.intensity_model;return;}
+      // The required snapshot diameter is inactive for Gaussian peaks.
+      // Do not interpret an old diameter as a measured width or a sphere preset.
+      p.spot_diameter_invA=saved?.diameter??previewPresets.uniform_sphere_3d.diameter;
       const next=saved?.model??previewIntensity(kind);
       const other=kind==='gaussian_3d'?'uniform_sphere_3d':'gaussian_3d';
       const weights=this.#modes.get(other)?.model?.weights;
@@ -171,12 +169,12 @@ export class DiffractionPanel {
     this.el<HTMLInputElement>('display-threshold').onchange=()=>this.settingsEdit(p=>{if(p.intensity_model)p.intensity_model.display_threshold=this.num('display-threshold');});
     this.el<HTMLInputElement>('labels').onchange=()=>this.settingsEdit(p=>p.show_hkl=this.el<HTMLInputElement>('labels').checked);
     this.el<HTMLSelectElement>('model').onchange=()=>this.settingsEdit(p=>p.reflection_model=this.el<HTMLSelectElement>('model').value as 'fcc'|'primitive');
-    this.el('enable-support').onclick=()=>this.edit(c=>{const p=this.parameters(c);if(!p)throw new Error('请先选择样品与探测器。');return withDetectorSupport(c,p.detector_id);});
+    this.el('enable-support').onclick=()=>this.edit(c=>{const p=c.diffraction;if(!p)throw new Error('请先选择样品与探测器。');return withDetectorSupport(c,p.detector_id);});
     this.el('april').onclick=()=>this.edit(c=>withAprilParameters(c,this.el<HTMLSelectElement>('sample').value,this.el<HTMLSelectElement>('detector').value));
     this.el('demo').onclick=()=>this.edit(()=>{this.resetPreviewSession();return diffraction_demo_config();});
     this.el('objects').onclick=()=>this.edit(c=>{
       const selected=defaultDiffraction(c,this.el<HTMLSelectElement>('sample').value,this.el<HTMLSelectElement>('detector').value);if(!selected)throw new Error('请选择可用的样品和探测器。');
-      const previous=this.parameters(c),p={...(previous??selected),sample_id:selected.sample_id,detector_id:selected.detector_id};
+      const previous=c.diffraction,p={...(previous??selected),sample_id:selected.sample_id,detector_id:selected.detector_id};
       if(p.reflection_model==='fcc'&&selected.reflection_model==='primitive')p.reflection_model='primitive';
       c.diffraction=p;adjustSampleMount(c,previous);return c;
     });
@@ -191,22 +189,18 @@ export class DiffractionPanel {
   }
   private el<T extends HTMLElement=HTMLElement>(id:string){return this.host.querySelector<T>('#dp-'+id)!;}
   private num(id:string){const el=this.el<HTMLInputElement>(id);return el.value.trim()===''?NaN:Number(el.value);}
-  private parameters(c:SceneConfig){return effectiveDiffraction(c);}
+  private snapshot(){return withPreviewModel(this.getScene().save_state());}
   private reference():Vec3 {const v=['h','k','l'].map(id=>this.num(id)) as Vec3;if(v.some(n=>!Number.isInteger(n)||Math.abs(n)>100)||v.every(n=>n===0))throw new Error('晶面指标需为整数、不能全为零，绝对值不超过 100。');return v;}
   private edit(action:(c:SceneConfig)=>SceneConfig){
-    const rejected=(message:string)=>{const c=this.getScene().save_state();this.refreshFields(c,this.parameters(c),true);this.message(message,true);};
-    try{const next=action(this.getScene().save_state());if(this.apply(next)){this.#formKey='';this.update();}else rejected('参数未应用，已恢复有效值；请检查页面的错误提示。');}
+    const rejected=(message:string)=>{const c=this.snapshot();this.refreshFields(c,c.diffraction,true);this.message(message,true);};
+    try{const next=withPreviewModel(action(this.snapshot()));if(this.apply(next)){this.#formKey='';this.update();}else rejected('参数未应用，已恢复有效值；请检查页面的错误提示。');}
     catch(error){rejected(String(error instanceof Error?error.message:error));}
   }
-  private settingsEdit(action:(p:DiffractionSettings)=>void){this.edit(c=>{const p=this.parameters(c);if(!p)throw new Error('请先在高级区选择样品和探测器。');action(p);c.diffraction=p;return c;});}
+  private settingsEdit(action:(p:DiffractionSettings)=>void){this.edit(c=>{const p=c.diffraction;if(!p)throw new Error('请先在高级区选择样品和探测器。');action(p);c.diffraction=p;return c;});}
   private message(text:string,error=false){this.el('status').textContent=text;this.el('status').classList.toggle('error',error);}
   private rememberMode(p:DiffractionSettings){
-    // An imported Gaussian snapshot carries the inactive legacy diameter.
-    // Remember it before either the dropdown or width matching writes a sphere D.
-    if(p.intensity_model?.kind==='gaussian_3d'&&!this.#modes.has('legacy')){
-      this.#modes.set('legacy',{diameter:p.spot_diameter_invA,origin:'既有配置/初值'});
-    }
-    this.#modes.set(p.intensity_model?.kind??'legacy',{
+    if(!p.intensity_model)return;
+    this.#modes.set(p.intensity_model.kind,{
       diameter:p.spot_diameter_invA,model:structuredClone(p.intensity_model),origin:this.#grayOrigin,
     });
   }
@@ -262,7 +256,7 @@ export class DiffractionPanel {
     this.#refresh.update(moving);
   }
   private refresh(){
-    const scene=this.getScene(),c=scene.save_state(),p=this.parameters(c);
+    const scene=this.getScene(),c=this.snapshot(),p=c.diffraction;
     this.#activeScene=scene;
     this.skeletonReference(scene,c,p);
     const formKey=JSON.stringify([p,c.devices,c.assembly.frames,c.assembly.beam.point_mm,p&&scene.get_world_transform(p.detector_id).matrix]);
@@ -306,7 +300,7 @@ export class DiffractionPanel {
         this.#pending=this.#key!==key;
         this.host.setAttribute('aria-busy',String(this.#pending));
         this.el<HTMLButtonElement>('fit-gray').disabled=this.#pending||this.#moving;
-        if(!this.#pending)this.#region.sync(scene.save_state(),false,this.#moving);
+        if(!this.#pending)this.#region.sync(this.snapshot(),false,this.#moving);
         if(!('preview' in reply)){if(!this.#pending)this.failed('error' in reply?reply.error:'全板响应无效');return;}
         this.#result=reply.preview;this.#raster=reply.raster;
         this.#result.revision=detail==='motion'?revision:scene.revision;
@@ -345,7 +339,7 @@ export class DiffractionPanel {
     this.el('gray-field').hidden=this.el('quick').hidden=this.el('sampling-controls').hidden=!p?.intensity_model;
     if(!p){this.el<HTMLDetailsElement>('advanced').open=true;this.spacing();return;}
     this.el<HTMLSelectElement>('intensity').disabled=!p;
-    this.el<HTMLSelectElement>('intensity').value=p.intensity_model?.kind??'legacy';
+    this.el<HTMLSelectElement>('intensity').value=p.intensity_model!.kind;
     this.el<HTMLSelectElement>('sampling').value=p.intensity_model?.preview_sampling??'adaptive';
     this.el<HTMLInputElement>('sigma').disabled=p.intensity_model?.kind!=='gaussian_3d';
     this.el<HTMLInputElement>('diameter').disabled=p.intensity_model?.kind==='gaussian_3d';
@@ -358,8 +352,7 @@ export class DiffractionPanel {
       ?`高斯演示 σ_g = ${previewPresets.gaussian_3d.sigma} Å⁻¹。当前单轴剖面 FWHM ≈ ${numberText(2*Math.sqrt(2*Math.log(2))*intensityValues.sigma,7)} Å⁻¹。`
       :`均匀球演示直径 D = ${previewPresets.uniform_sphere_3d.diameter} Å⁻¹。`)+
       '预设便于在初始姿态观察低阶斑点，峰宽未经实测标定。匹配仅近似保持摇摆曲线峰宽。';
-    this.el('intensity-note').textContent=p.intensity_model?'全板按显示格设定灰度和阈值，4288² 板每格等效 8×8 个原始像素。放大后按面积换算亮度。锁定区的灰度上限按单个原始像素设置，手动适配后跨姿态保持。积分和始终使用原值。':'旧圆斑为几何示意，不是积分强度图。选择三维模型后，强度和落点由同一次 Ewald 球面截取给出。';
-    this.el('caveat').textContent=p.intensity_model?'理想模型：均匀光束、受照重心单点发射、三维倒易斑的 Ewald 球面与像素边界积分。每帧为固定姿态单位曝光的相对信号，不替代标定、材料强度或实测计数。':'近似模型：均匀光束、单点发射、有限倒易球局部截面。用途是检查几何变化，不替代标定或实测信号。';
+    this.el('intensity-note').textContent='全板按显示格设定灰度和阈值，4288² 板每格等效 8×8 个原始像素。放大后按面积换算亮度。锁定区的灰度上限按单个原始像素设置，手动适配后跨姿态保持。积分和始终使用原值。';
     const cell=c.devices.devices.find(d=>d.id===p.sample_id)!.crystal!.cell;
     const values:Record<string,string|number>={energy:p.energy_keV,'cell-a':cell.a,diameter:p.spot_diameter_invA,model:p.reflection_model,shape:p.sample_shape.kind,'size-x':p.sample_shape.size_mm[0],'size-y':p.sample_shape.size_mm[1],'size-z':p.sample_shape.size_mm[2],'beam-x':p.beam_size_mm[0],'beam-y':p.beam_size_mm[1],limit:p.hkl_limit};
     this.el('lattice-note').innerHTML=isCubic(cell)?`立方晶格：修改 ${math('a','a')} 会同步更新 ${math('a=b=c','a=b=c')} 和参考晶面间距 ${math('d','d')}；失去焦点或按 Enter 后应用。`:`当前为非立方晶胞：这里只修改 ${math('a','a')}，保留 ${math('b,c','b、c')} 和夹角；其他晶胞参数可在配置 JSON 中编辑。`;
@@ -369,7 +362,7 @@ export class DiffractionPanel {
   private spacing(){
     for(const id of ['spacing','two-theta','q'])this.el(id).textContent='—';
     try{
-      const c=this.getScene().save_state(),p=this.parameters(c);
+      const c=this.snapshot(),p=c.diffraction;
       if(!p){this.el('spacing').textContent='—';this.el('cell-note').textContent='请先选择样品与探测器并应用，再查看晶面间距。';return;}
       const cell=c.devices.devices.find(d=>d.id===p.sample_id)!.crystal!.cell;
       const d=1/norm(mat3Vector(inverseTranspose(lattice(cell)),this.reference())),cubic=isCubic(cell);
@@ -388,7 +381,7 @@ export class DiffractionPanel {
       this.el('skeleton-context').textContent='此参考适用于理想 FCC 立方晶格；请先选择预览对象并采用相应点阵模型。';return;
     }
     const k=p.energy_keV/HC_KEV_A,panel=detectorPanel(scene,p.detector_id),a=cell.a;
-    this.el('skeleton-context').innerHTML=`随当前设置更新：能量 ${numberText(p.energy_keV,4)} keV，${math(String.raw`a=${numberText(a,8)}\,\text{\AA}`,`a=${numberText(a,8)} Å`)}；倒易直径 ${math(String.raw`D=${numberText(p.spot_diameter_invA,6)}\,\text{\AA}^{-1}`,`D=${numberText(p.spot_diameter_invA,6)} Å⁻¹`)}。`;
+    this.el('skeleton-context').innerHTML=`随当前设置更新：能量 ${numberText(p.energy_keV,4)} keV，${math(String.raw`a=${numberText(a,8)}\,\text{\AA}`,`a=${numberText(a,8)} Å`)}。${p.intensity_model?.kind==='uniform_sphere_3d'?`均匀球直径 ${math(String.raw`D=${numberText(p.spot_diameter_invA,6)}\,\text{\AA}^{-1}`,`D=${numberText(p.spot_diameter_invA,6)} Å⁻¹`)}。`:''}`;
     const groups:{zone:'100'|'110';name:string;indices:Vec3[]}[]=[
       {zone:'100',name:'{200}',indices:[[0,2,0],[0,-2,0],[0,0,2],[0,0,-2]]},
       {zone:'100',name:'{220}',indices:[[0,2,2],[0,2,-2],[0,-2,2],[0,-2,-2]]},
@@ -412,7 +405,7 @@ export class DiffractionPanel {
       const limit=document.createElement('td');limit.innerHTML=math(String.raw`\approx ${numberText(threshold,6)}`,`≈${numberText(threshold,6)}`);row.append(limit);
       const coverage=document.createElement('td');coverage.textContent=`${onPanel}/${group.indices.length}`;row.append(coverage);rows.append(row);
     }
-    this.el('skeleton-result').innerHTML=Object.entries(totals).map(([zone,t])=>`${math(String.raw`\langle${zone}\rangle`,`⟨${zone}⟩`)}完整8点需 ${math(String.raw`D>${numberText(t.threshold,6)}\,\text{\AA}^{-1}`,`D > ${numberText(t.threshold,6)} Å⁻¹`)}；当前 ${math('D','D')}${p.spot_diameter_invA>t.threshold?'已跨过':'未跨过'}阈值，面板可容纳 ${t.onPanel}/8 个中心。`).join(' ')+(p.hkl_limit<2?` 当前每轴最大 ${math('|hkl|','|hkl|')} 小于2，需调大才能枚举这些反射。`:'');
+    this.el('skeleton-result').innerHTML=Object.entries(totals).map(([zone,t])=>`${math(String.raw`\langle${zone}\rangle`,`⟨${zone}⟩`)}完整8点需 ${math(String.raw`D>${numberText(t.threshold,6)}\,\text{\AA}^{-1}`,`D > ${numberText(t.threshold,6)} Å⁻¹`)}。${p.intensity_model?.kind==='uniform_sphere_3d'?`当前 ${math('D','D')}${p.spot_diameter_invA>t.threshold?'已跨过':'未跨过'}阈值，`:''}面板可容纳 ${t.onPanel}/8 个中心。`).join(' ')+(p.hkl_limit<2?` 当前每轴最大 ${math('|hkl|','|hkl|')} 小于2，需调大才能枚举这些反射。`:'');
   }
   private shapeFields(){const cylinder=this.el<HTMLSelectElement>('shape').value==='cylinder';this.el('size-y-label').hidden=cylinder;this.el('size-x-label').firstChild!.textContent=cylinder?'直径 / mm':'X 尺寸 / mm';}
   private svg(tag:string,attributes:Record<string,string|number>,text?:string){const el=document.createElementNS(NS,tag);for(const [key,value]of Object.entries(attributes))el.setAttribute(key,String(value));if(text!==undefined)el.textContent=text;return el;}
@@ -439,12 +432,11 @@ export class DiffractionPanel {
       const key=spot.hkl.join(','),cx=x(spot.u),cy=y(spot.v),selected=key===this.#selected;
       // Minimum visible marker is independent of physical spot support and excitation threshold.
       const radius=Math.max(3,spot.radius_mm/geometry.panel.pixel_size_mm[0]/width*438),color=selected?'#ff91c5':'#e1e1e1';
-      if(!p?.intensity_model)svg.append(this.svg('circle',{cx,cy,r:radius,fill:'#f2f2f2','fill-opacity':spot.weight,class:'diffraction-spot','data-hkl':key}));
       // Selection highlights text only; inspecting an HKL never moves a locked detector region.
       const hit=this.svg('circle',{cx,cy,r:Math.max(9,radius),fill:'transparent',class:'diffraction-hit','data-anchor':cx+' '+cy,'data-hkl':key});hit.addEventListener('click',()=>this.selectSpot(key));svg.append(hit);
       select.add(new Option(hklText(spot),key));
       const model=p?.intensity_model;
-      const visible=model?this.#region.label(key,labelVisible(tilePeaks.get(key)??0,model.gray_max??100,model.display_threshold??0)):Math.round(242*spot.weight)>=HKL_LABEL_MIN_GRAY;
+      const visible=this.#region.label(key,labelVisible(tilePeaks.get(key)??0,model?.gray_max??100,model?.display_threshold??0));
       if(p?.show_hkl&&!selected&&!visible)dimLabels++;
       if(p?.show_hkl&&(selected||visible)&&labels<24){
         const text=hklText(spot),w=text.length*7.5+8,h=19;
@@ -470,7 +462,7 @@ export class DiffractionPanel {
     return {labels,dimLabels};
   }
   private draw(){
-    const {board:svg,axes}=this.#view,r=this.#result,p=this.parameters(this.getScene().save_state());
+    const {board:svg,axes}=this.#view,r=this.#result,p=this.snapshot().diffraction;
     svg.replaceChildren();axes.replaceChildren();
     delete this.host.dataset.integration;delete this.host.dataset.rawSum;delete this.host.dataset.previewSum;
     svg.append(this.svg('rect',{x:42,y:18,width:438,height:438,fill:'#000000'}));

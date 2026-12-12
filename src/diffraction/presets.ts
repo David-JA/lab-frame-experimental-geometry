@@ -16,6 +16,13 @@ export function previewIntensity(kind:IntensityModel['kind']):IntensityModel {
   return {kind,sigma_g_invA:previewPresets.gaussian_3d.sigma,gray_max:previewPresets[kind].gray};
 }
 
+/** Web preview defaults only. Keep imported snapshots and numeric API inputs intact. */
+export function withPreviewModel(config:SceneConfig):SceneConfig {
+  const settings=effectiveDiffraction(config);
+  if(!settings||settings.intensity_model)return config;
+  return {...config,diffraction:{...settings,intensity_model:previewIntensity('gaussian_3d')}};
+}
+
 // April 2026 adopted calibration. PONI values are mm / radians here.
 export const APRIL_PONI={distance:1283.9050444983084,p1:209.47423774212873,p2:202.32982511592143,r1:-0.0015173812091801163,r2:-0.0008623972603749447,r3:6.542928647768065e-7};
 function product(a:number[][],b:number[][]){return a.map(r=>b[0].map((_,j)=>r.reduce((s,v,k)=>s+v*b[k][j],0)));}

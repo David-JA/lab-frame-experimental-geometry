@@ -4,7 +4,7 @@ async function ready(page:Page){
   await page.goto('http://127.0.0.1:4173/');
   await page.locator('#open-diffraction').click();
   const panel=page.locator('#diffraction-panel');
-  await page.locator('#dp-intensity').selectOption('gaussian_3d');
+  await expect(page.locator('#dp-intensity')).toHaveValue('gaussian_3d');
   await expect(panel).toHaveAttribute('data-integration','resolved');
   return panel;
 }
@@ -139,12 +139,11 @@ test('wheel and pan anchor the detector and refine the visible peak without chan
 
 test('worker startup failure leaves no stale frame and reopening can recover',async({page})=>{
   await page.goto('http://127.0.0.1:4173/');
-  await page.locator('#open-diffraction').click();
   await page.evaluate(()=>{
     const Original=window.Worker;
     window.Worker=new Proxy(Original,{construct(){window.Worker=Original;throw Error('No worker');}});
   });
-  await page.locator('#dp-intensity').selectOption('gaussian_3d');
+  await page.locator('#open-diffraction').click();
   await expect(page.locator('#dp-status')).toContainText('预览线程');
   await expect(page.locator('.diffraction-intensity')).toHaveCount(0);
   await page.locator('#dp-close').click();await page.locator('#open-diffraction').click();
@@ -178,8 +177,9 @@ test('late results cannot starve motion, replace a stopped pose, or reopen a clo
   await expect(panel).toHaveAttribute('data-revision',String(revision));
   expect(await panel.evaluate(el=>JSON.parse(el.dataset.result!).detail)).toBe('still');
   await page.locator('#dp-width-down').click();await page.locator('#dp-width-up').click();
-  await page.locator('#dp-intensity').selectOption('legacy');
-  await expect(page.locator('.diffraction-intensity')).toHaveCount(0);
+  await page.locator('#dp-intensity').selectOption('uniform_sphere_3d');
+  await expect(panel).toHaveAttribute('data-integration','resolved');
+  expect(await panel.evaluate(el=>JSON.parse(el.dataset.result!).mode)).toBe('uniform_sphere_3d');
   await page.locator('#dp-intensity').selectOption('gaussian_3d');
   await page.locator('#dp-close').click();await expect(panel).toBeHidden();
   await page.locator('#open-diffraction').click();

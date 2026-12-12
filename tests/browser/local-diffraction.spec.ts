@@ -87,7 +87,7 @@ test('one locked raw region survives sampling, HKL changes, motion and failed bo
   await page.mouse.dblclick(b.x+b.width*44/500,b.y+b.height*20/500);
   const edge=await ready();expect(edge.masked).toBe(true);expect(edge.sum).toBe(0);
   expect((await transfer(page)).mask.includes(0)).toBe(true);await expect(page.locator('#dp-lock-fit')).toBeDisabled();
-  await page.locator('#dp-intensity').selectOption('legacy');await expect(lock).toBeHidden();
+  await page.locator('#dp-reset').click();await expect(lock).toHaveAttribute('aria-pressed','false');
   await expect(page.locator('.dp-region-image')).toHaveCount(0);
   expect(errors).toEqual([]);
 });

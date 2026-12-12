@@ -1,6 +1,6 @@
 # 三维高斯全局预览的精度、速度和交互
 
-2026-12-12 · Sol 与 Gemini 4 Neon High 设计复审通过 · 基线 91a3aba，包含装调视图及演示预设。
+2026-12-12 · Sol 与 Gemini 4 Neon High 设计、数值及界面节点通过 · 已完成[本地验证](../docs/validation/gaussian-preview/README.md#三维高斯渐进预览) · 基线 91a3aba，包含装调视图及演示预设。
 
 ## 想解决的问题
 

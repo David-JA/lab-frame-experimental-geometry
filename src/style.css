@@ -169,20 +169,26 @@ input[aria-invalid=true]{border-color:#c54a3b}a{color:var(--accent)}.file{font-s
 #dp-stage:has(#dp-plot-tools:not([hidden])) .diffraction-status{order:2;margin-top:4px}
 .dp-plot-tools{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px}
 #dp-grid{font-size:12px;color:var(--accent);font-variant-numeric:tabular-nums;font-weight:600}
-#dp-large{padding:18px;border:0;border-radius:14px;width:min(94vw,1224px);max-width:96vw;max-height:96dvh;background:white;color:inherit;box-shadow:0 14px 70px #10253255}
+#dp-large{padding:18px;border:0;border-radius:14px;max-width:96vw;max-height:96dvh;background:white;color:inherit;box-shadow:0 14px 70px #10253255}
 #dp-large::backdrop{background:#0d1926b5}
-#dp-stage-home #dp-zoom{display:none}
+#dp-stage-home :is(.dp-zoom-tools,.dp-gesture-hint){display:none}
+#dp-large{width:min(94vw,max(650px,94dvh),1224px)}
 #dp-large .dp-plot-tools{margin:0;flex-wrap:wrap}
 #dp-large #dp-grid{margin-right:auto}
 #dp-large #dp-status{font-size:12px;margin:4px 0 0}
-#dp-large:not(.zoomed){width:min(94vw,max(650px,94dvh),1224px)}
-#dp-large .dp-raster{overflow:auto;max-height:calc(94dvh - 130px);overscroll-behavior:contain}
-#dp-large #dp-plot{width:min(100%,max(260px,calc(94dvh - 165px)));max-width:none;margin:0 auto}
-#dp-large.zoomed #dp-plot{width:1224px}
+#dp-large #dp-plot{width:min(100%,max(260px,calc(94dvh - 185px)));max-width:none;margin:auto}
 #dp-large .diffraction-hkl-label{font-size:11px}
-#dp-large .dp-raster{scrollbar-gutter:stable both-edges}
-@media(max-width:520px){#dp-large{padding:10px}#dp-large .dp-plot-tools button{padding:5px 8px}#dp-large #dp-grid{width:100%}}
+.dp-zoom-tools{display:flex;gap:4px;align-items:center}
+.dp-zoom-tools button{min-width:34px}
+.dp-zoom-tools :is(#dp-zoom,#dp-zoom-out){font-size:18px;padding:3px 6px;line-height:1}
+#dp-scale{min-width:54px;text-align:center;font-size:13px;font-variant-numeric:tabular-nums}
+.dp-gesture-hint{font-size:12px;color:var(--muted);text-align:center;margin:5px 0}
 #dp-plot:has(#dp-local-box){touch-action:none;cursor:crosshair}
+#dp-large #dp-board{touch-action:none;user-select:none}
+#dp-large #dp-board.magnified{cursor:grab}
+#dp-large #dp-board.panning,#dp-large #dp-board.panning *{cursor:grabbing}
+#dp-large #dp-local-box{vector-effect:non-scaling-stroke;stroke-width:2}
+@media(max-width:620px){#dp-large{padding:10px}#dp-large .dp-plot-tools button{padding:5px 8px}#dp-large #dp-grid{width:100%}.dp-gesture-hint{font-size:11px}}
 .inline-math{display:inline-block;vertical-align:middle;max-width:100%}.inline-math .katex{font-size:1.05em}.diffraction-reference-table .katex{font-size:1em}
 .diffraction-reference-table{width:100%;border-collapse:collapse;font-size:11px;font-variant-numeric:tabular-nums}.diffraction-reference-table th,.diffraction-reference-table td{text-align:left;padding:7px 4px;border-bottom:1px solid var(--line);vertical-align:top}.diffraction-reference-table th{font-weight:600;color:#46535e}
 .diffraction-status{font-size:13px;padding:8px 10px;background:#ecf6f5;border-left:3px solid var(--accent);min-height:42px;line-height:1.6;color:#304d66;margin:14px 0 3px}

@@ -10,13 +10,13 @@ type Context={scene:Scene;p:DiffractionSettings};
 const NS='http://www.w3.org/2000/svg';
 /** Viewing state only: a raw ROI never mutates Scene or refreshes the full frame. */
 export class LocalDiffraction {
-  #model=new DiffractionModel();#open=false;#active=false;#moving=false;#drag?:{pointer:number;before:RawRectangle;du:number;dv:number};
+  #model=new DiffractionModel();#open=false;#active=false;#moving=false;#drag?:{pointer:number;before:RawRectangle;du:number;dv:number;x:number;y:number;hit?:string};
   #rect=localRectangle(2144,2144);#token=0;#timer?:ReturnType<typeof setTimeout>;#key='';#scene?:Scene;#lastRevision=-1;
   #state='closed';#mode:IntensityModel['kind']='gaussian_3d';
   #scales=new Map<IntensityModel['kind'],{gray:number;source:'manual'|'fit'}>();
   get #gray(){return this.#scales.get(this.#mode)?.gray??previewPresets[this.#mode].localGray;}
   #image?:ReturnType<typeof rawWindow>;#overlay?:SVGRectElement;
-  constructor(private host:HTMLElement,private plot:SVGSVGElement,private context:()=>Context|undefined,private initialSpot:()=>{u:number;v:number}|undefined){
+  constructor(private host:HTMLElement,private plot:SVGSVGElement,private context:()=>Context|undefined,private initialSpot:()=>{u:number;v:number}|undefined,private choose:(hkl:string)=>void){
     host.className='local-diffraction';
     host.innerHTML=`<button id="dp-local-toggle" aria-expanded="false">打开局部原始像素窗口</button><div id="dp-local-content" hidden>
 <p class="small">${LOCAL_SIZE}×${LOCAL_SIZE} raw · 每格一个原始像素。点击全局图或选择 HKL 定位；拖动框，松手后计算。运动中暂停局部精算。</p>
@@ -80,6 +80,18 @@ export class LocalDiffraction {
     }
   }
   locate(u:number,v:number){if(!this.#open||!this.#active)return;this.#rect=localRectangle(u,v);this.overlay();this.submit();}
+  get dragging(){return !!this.#drag;}
+  // Moving the SVG into or out of a dialog can drop pointer capture before pointerup.
+  finishDrag(){
+    const drag=this.#drag;if(!drag)return;
+    this.#drag=undefined;
+    if(this.plot.hasPointerCapture(drag.pointer))this.plot.releasePointerCapture(drag.pointer);
+    this.#rect=drag.before;this.overlay();this.submit();
+  }
+  locateAt(e:PointerEvent){
+    if(!this.#open||!this.#active)return;
+    const p=this.point(e);if(p)this.locate(...p);
+  }
   private point(e:PointerEvent):[number,number]|undefined {
     const c=this.context(),matrix=this.plot.getScreenCTM();if(!c||!matrix)return;
     const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());if(p.x<42||p.x>480||p.y<18||p.y>456)return;
@@ -87,14 +99,27 @@ export class LocalDiffraction {
     return [(p.x-42)/438*w-.5,(p.y-18)/438*h-.5];
   }
   private down=(e:PointerEvent)=>{
-    if(!this.#open||!this.#active||e.button!==0||!this.context()?.p.intensity_model)return;
+    if(!e.isPrimary||!this.#open||!this.#active||e.button!==0||!this.context()?.p.intensity_model)return;
     const p=this.point(e);if(!p)return;const r=this.#rect,inside=p[0]>=r.u0-.5&&p[0]<r.u0+r.width-.5&&p[1]>=r.v0-.5&&p[1]<r.v0+r.height-.5;
-    this.cancel();this.#drag={pointer:e.pointerId,before:{...r},du:inside?p[0]-(r.u0+(r.width-1)/2):0,dv:inside?p[1]-(r.v0+(r.height-1)/2):0};
+    this.cancel();this.#drag={pointer:e.pointerId,before:{...r},x:e.clientX,y:e.clientY,
+      hit:(e.target as Element).closest<SVGElement>('.diffraction-hit')?.dataset.hkl,du:inside?p[0]-(r.u0+(r.width-1)/2):0,dv:inside?p[1]-(r.v0+(r.height-1)/2):0};
     if(!inside)this.#rect=localRectangle(...p);this.plot.setPointerCapture(e.pointerId);
     this.state('dragging','定位中，旧图待更新；松手后计算。');this.overlay();
   };
-  private move=(e:PointerEvent)=>{if(this.#drag?.pointer!==e.pointerId)return;const p=this.point(e);if(p){this.#rect=localRectangle(p[0]-this.#drag.du+.5,p[1]-this.#drag.dv+.5);this.overlay();}};
-  private up=(e:PointerEvent)=>{if(this.#drag?.pointer!==e.pointerId)return;this.#drag=undefined;if(this.plot.hasPointerCapture(e.pointerId))this.plot.releasePointerCapture(e.pointerId);this.submit();};
+  private move=(e:PointerEvent)=>{
+    const drag=this.#drag;if(!drag||drag.pointer!==e.pointerId)return;
+    if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>=4)drag.hit=undefined;
+    const p=this.point(e);
+    if(p){this.#rect=localRectangle(p[0]-drag.du+.5,p[1]-drag.dv+.5);this.overlay();}
+  };
+  private up=(e:PointerEvent)=>{
+    const drag=this.#drag;if(!drag||drag.pointer!==e.pointerId)return;
+    this.#drag=undefined;
+    if(this.plot.hasPointerCapture(e.pointerId))this.plot.releasePointerCapture(e.pointerId);
+    // Capture retargets the subsequent click to the board, even on a peak.
+    if(drag.hit&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4)this.choose(drag.hit);
+    else this.submit();
+  };
   private cancelDrag=(e:PointerEvent)=>{if(this.#drag?.pointer!==e.pointerId)return;this.#rect=this.#drag.before;this.#drag=undefined;this.cancel();this.state('stale','已取消拖动；旧结果待更新。');this.overlay();};
   /** Reattach after the parent redraws its SVG. */
   overlay(){

@@ -7,17 +7,9 @@ import { effectiveDiffraction } from './diffraction/model';
 import { withSampleShape } from './diffraction/presets';
 import { samplePreset, samplePresets, samplePresetShape, sampleShapeText } from './diffraction/sample-models';
 import type { DiagnosticPreset } from './viewer/view-policy';
+import { CameraControls } from './ui/camera-controls';
 import './style.css';
 
-document.querySelector('#app')!.innerHTML=`
-<header class="app-header"><div class="app-title"><h1>SSRF-BL12SW 实验几何工作台</h1><span>Lab Frame · 单晶几何</span></div><div class="header-actions"><span id="model-identity" class="badge">合成配置 · 未实物标定</span><a class="feedback-link" href="https://github.com/David-JA/lab-frame-experimental-geometry/issues/new/choose" target="_blank" rel="noreferrer">反馈</a><a class="feedback-link" href="https://github.com/David-JA/lab-frame-experimental-geometry" target="_blank" rel="noreferrer" aria-label="GitHub 仓库">GitHub</a><button id="open-config">配置</button></div></header>
-<main class="workbench"><aside class="left" aria-label="装置与参数"><div class="panel-heading"><h2>装置</h2><div class="fold-actions"><button id="expand-devices" aria-label="展开装置树">展开</button><button id="collapse-devices" aria-label="收起装置树">收起</button></div></div><div id="devices"></div></aside>
-<section class="viewport-wrap" aria-label="三维观察工作区"><div class="toolbar"><div class="camera-actions"><button id="camera-all">全景</button><button id="camera-apparatus">装置近景</button><button id="camera-sample">样品近景</button></div><span id="selected-caption" class="selected-caption"></span><label class="diagnostic-toggle"><input id="coordinate-diagnostics" type="checkbox">坐标与方向</label></div><div id="sample-model-controls" class="sample-model-controls" hidden><label><span id="sample-model-name">样品模型</span> <select id="sample-model"></select></label><div class="camera-actions"><button id="edit-sample-model" type="button">编辑尺寸</button><button id="camera-illumination" type="button" title="从侧面近看样品和光束边界">照明近景</button></div><span id="sample-mount-readout" class="small" hidden></span></div><div id="diagnostic-guide" class="diagnostic-guide" hidden><label>查看 <select id="diagnostic-preset" aria-label="要看的坐标或方向"><option value="crystal">晶体坐标</option><option value="lattice">晶格方向</option><option value="devices">装置坐标</option><option value="all">全部对照</option></select></label><span id="diagnostic-explanation"></span><button id="open-display-settings">图层设置</button></div><div id="viewport"></div>
-<div class="key-readings" aria-label="关键几何读数"><div><span>带轴误差</span><strong id="key-alignment">—</strong></div><div><span>目标点 → φ 轴</span><strong id="key-phi">—</strong></div><div><span>样品中心 → θ 轴</span><strong id="key-theta">—</strong></div><button id="open-details">读数详情</button><p id="target-summary"></p></div><div class="workspace-status"><span id="status" role="status"></span><span class="navigation-hint">左键拖动旋转 · 中键拖动平移 · 滚轮缩放</span></div></section></main>
-<dialog id="workspace-drawer" class="workspace-drawer" aria-labelledby="drawer-title"><div class="drawer-heading"><h2 id="drawer-title">配置与显示</h2><button id="close-drawer" aria-label="关闭工具抽屉">关闭</button></div><div class="drawer-tabs" role="tablist" aria-label="工具分类"><button role="tab" id="tab-config" aria-controls="panel-config">配置</button><button role="tab" id="tab-details" aria-controls="panel-details">读数与显示</button><button role="tab" id="tab-coincident" aria-controls="panel-coincident">重合位置</button></div>
-<p id="drawer-status" class="small" aria-live="polite"></p><section id="panel-config" role="tabpanel" aria-labelledby="tab-config"><h3>保存或载入配置</h3><div class="actions"><button id="export">保存配置文件</button><label class="file">选择配置文件<input id="file" type="file" accept=".json,application/json"></label><button id="apply-file" disabled>载入配置</button></div><details id="json-settings" class="info-card"><summary>查看或编辑 JSON（高级）</summary><textarea id="config" aria-label="配置文件 JSON（高级）" spellcheck="false"></textarea><div class="actions"><button id="show-current">填入当前配置</button><button id="compare">查看差异</button><button id="restore">应用编辑后的配置</button></div><pre id="comparison" class="readout">导入或编辑 JSON 后可先比较；比较不会移动设备。</pre></details><section class="reset-section"><h3>恢复示例配置</h3><p class="small">以下操作改变装配与运动状态，不是恢复相机视角。</p><button id="reset">恢复默认示例</button></section><p class="small">示例不是实物标定。视觉杆不参与机构求解，未配置行程不代表硬件运动许可。</p></section>
-<section id="panel-details" role="tabpanel" aria-labelledby="tab-details" hidden><h3>空间与晶体读数</h3><pre id="readout" class="readout coords"></pre><h3>可显示的坐标与方向</h3><label class="check"><input id="drawer-diagnostics" type="checkbox">显示坐标与方向</label><div id="display"></div><p class="small">先在主视图选择要看的类型。以下开关决定各类箭头是否可见，并随配置保存；查看类型和总开关只影响当前画面。</p><div id="axis-legend" class="small"><span class="phi-key">φ 轴</span> · <span class="theta-key">θ 轴</span> · <span class="beam-key">beam +Z</span></div><p id="direction-legend" class="small">X/Y/Z 分别为红/绿/蓝；晶体坐标用实线，晶格方向用虚线，观察目标用品红。箭头长度仅供示意。</p><details class="info-card"><summary>运动继承与渲染检查</summary><pre id="inheritance" class="readout"></pre><div id="diagnostics"></div></details><p class="small"><a href="https://github.com/David-JA/obsidian/issues/38" target="_blank" rel="noreferrer">需求与验收 · Obsidian #38</a></p></section>
-<section id="panel-coincident" role="tabpanel" aria-labelledby="tab-coincident" hidden><h3>同一位置的对象</h3><p class="small">这里列出三维位置相同的对象；画面上看起来重叠，不一定处在同一位置。位置相同也不代表方向相同。</p><div id="coincident-details">点击场景中的重合位置标记，查看对应对象。</div></section></dialog>`;
 const byId=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
 const sampleModel=byId<HTMLSelectElement>('sample-model');
 const samplePresetNames={small:'小样品',large:'大样品示意'};
@@ -27,7 +19,12 @@ let scene:Scene=load_scene(syntheticExample?example_config():lab_height_config()
 let deviceControls:DeviceControls,diagnosticView=false;
 let diagnosticPreset:DiagnosticPreset='crystal';
 let diffractionPanel:DiffractionPanel|undefined;
-try{viewer=new GeometryViewer(byId('viewport'),{onSelect:id=>deviceControls?.select(id),onInspectCoincident:position=>showCoincident(position)});}catch(error){byId('viewport').textContent='无法初始化 WebGL，数值查询仍可用。'+String(error);}
+const cameraControls=new CameraControls();
+try{viewer=new GeometryViewer(byId('viewport'),{onCamera:cameraControls.update,onSelect:id=>deviceControls?.select(id),onInspectCoincident:position=>showCoincident(position)});}catch(error){
+  const host=byId('viewport');
+  host.classList.add('unavailable');
+  host.append('无法初始化 WebGL，数值查询仍可用。'+String(error));
+}
 const fmt=(n:number)=>Math.abs(n)<1e-9?'0':Number(n.toFixed(6)).toString();
 const xyz=(v:number[])=>v.map(fmt).join(', ');
 function status(message:string,error=false){for(const id of ['status','drawer-status']){byId(id).textContent=message;byId(id).classList.toggle('error',error);}}
@@ -67,8 +64,13 @@ function buildControls(){
 }
 function render(){
   const c=scene.save_state(),diffraction=effectiveDiffraction(c);
+  cameraControls.setAvailable(!!viewer,!!diffraction);
   byId('sample-model-controls').hidden=!diffraction;
+  byId('beam-offset').hidden=!diffraction;
   if(diffraction){
+    const center=scene.get_sample_point(diffraction.sample_id,'center').position,beam=c.assembly.beam.point_mm;
+    byId('beam-size').textContent=diffraction.beam_size_mm.map(fmt).join(' × ')+' mm';
+    byId('beam-offset').textContent='样品中心相对束心（LAB）  X '+fmt(center[0]-beam[0])+' mm   ·   Y '+fmt(center[1]-beam[1])+' mm';
     const preset=samplePreset(diffraction.sample_shape),custom=sampleModel.querySelector<HTMLOptionElement>('option[value="custom"]');
     if(preset)custom?.remove();
     else{
@@ -87,7 +89,7 @@ function render(){
     const rise=rotaryFrame.mount.position_mm[1]-rotary.elevation!.base_mount_y_mm;
     if(zFrame.motion.kind==='prismatic')readout.textContent=`Z 升降台 ${fmt(c.experiment_state.joints[zFrame.motion.joint])} mm · 大样品台升高 ${fmt(rise)} mm`;
   }
-  viewer?.update(scene);viewer?.set_view({selectedDeviceId:deviceControls.selectedId,diagnostics:diagnosticView,diagnosticPreset});
+  viewer?.update(scene,{selectedDeviceId:deviceControls.selectedId,diagnostics:diagnosticView,diagnosticPreset});
   diffractionPanel?.update(deviceControls.motionRunning);
   byId('diagnostic-guide').hidden=!diagnosticView;
   const descriptions:Record<DiagnosticPreset,string>={crystal:'晶体坐标：三条相互垂直的 X/Y/Z 轴。箭头长度仅供示意。',lattice:'晶格方向：[100]/[010]/[001] 不一定相互垂直，箭头长度不代表晶格常数。',devices:'实验室与当前装置的坐标；φ/θ 表示转轴。',all:'全部图层叠加，适合逐项核对；日常观察建议只看一类。'};
@@ -164,12 +166,15 @@ byId('compare').onclick=()=>{
   try{const r=scene.revision;byId('comparison').textContent=JSON.stringify(scene.compare_states(scene.save_state(),JSON.parse(editor.value)),null,2);status('比较完成，场景保持 revision '+r);}
   catch(error){fail(error);}
 };
-byId('restore').onclick=()=>change(()=>{scene.restore_state(JSON.parse(editor.value));buildControls();});
+function replaceScene(config:SceneConfig){
+  scene.restore_state(config);diffractionPanel?.resetPreviewSession();buildControls();
+}
+byId('restore').onclick=()=>change(()=>replaceScene(JSON.parse(editor.value)));
 byId('apply-file').textContent='载入所选文件';
-byId('apply-file').onclick=()=>{if(pendingFileText!==undefined)change(()=>{scene.restore_state(JSON.parse(pendingFileText!));buildControls();});};
-byId('reset').onclick=()=>change(()=>{scene.restore_state(lab_height_config());buildControls();editor.value=JSON.stringify(scene.save_state(),null,2);byId('comparison').textContent='已恢复实验室粗测高度配置。';});
+byId('apply-file').onclick=()=>{if(pendingFileText!==undefined)change(()=>replaceScene(JSON.parse(pendingFileText!)));};
+byId('reset').onclick=()=>change(()=>{replaceScene(lab_height_config());editor.value=JSON.stringify(scene.save_state(),null,2);byId('comparison').textContent='已恢复实验室粗测高度配置。';});
 const syntheticReset=document.createElement('button');syntheticReset.id='reset-synthetic';syntheticReset.textContent='恢复合成示例';byId('reset').textContent='恢复实验室高度配置';byId('reset').after(syntheticReset);
-syntheticReset.onclick=()=>change(()=>{scene.restore_state(example_config());buildControls();editor.value=JSON.stringify(scene.save_state(),null,2);byId('comparison').textContent='已恢复合成示例。';});
+syntheticReset.onclick=()=>change(()=>{replaceScene(example_config());editor.value=JSON.stringify(scene.save_state(),null,2);byId('comparison').textContent='已恢复合成示例。';});
 byId<HTMLInputElement>('file').onchange=async e=>{
   const input=e.target as HTMLInputElement,file=input.files?.[0],button=byId<HTMLButtonElement>('apply-file');
   pendingFileText=undefined;button.disabled=true;
@@ -181,9 +186,7 @@ byId('export').onclick=()=>{
   const blob=new Blob([JSON.stringify(scene.save_state(),null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
   a.href=url;a.download='lab-frame-scene.json';a.click();URL.revokeObjectURL(url);status('已导出完整 snapshot。');
 };
-byId('camera-all').onclick=()=>viewer?.reset_camera();byId('camera-apparatus').onclick=()=>viewer?.focus_apparatus();byId('camera-sample').onclick=()=>viewer?.focus_sample();
-byId<HTMLButtonElement>('camera-illumination').disabled=!viewer;
-byId('camera-illumination').onclick=()=>viewer?.focus_illumination();
+if(viewer)cameraControls.connect(viewer);
 byId('edit-sample-model').onclick=()=>diffractionPanel?.openSampleEditor();
 sampleModel.onchange=()=>{
   const preset=samplePresets.find(preset=>preset===sampleModel.value);
@@ -194,9 +197,7 @@ window.addEventListener('pagehide',event=>{
   deviceControls?.pauseMotion('已离开页面，已暂停。');
   if(!event.persisted){deviceControls?.dispose();viewer?.dispose();diffractionPanel?.dispose();}
 });
-const diffractionEntry=document.createElement('button');diffractionEntry.id='open-diffraction';diffractionEntry.textContent='衍射预览';byId('open-config').before(diffractionEntry);
-const diffractionHost=document.createElement('aside');diffractionHost.id='diffraction-panel';document.querySelector('.workbench')!.append(diffractionHost);
-diffractionPanel=new DiffractionPanel(diffractionHost,diffractionEntry,()=>scene,next=>applyDiffractionConfig(()=>next,true));
+diffractionPanel=new DiffractionPanel(byId('diffraction-panel'),byId('open-diffraction'),()=>scene,next=>applyDiffractionConfig(()=>next,true));
 buildControls();editor.value=JSON.stringify(scene.save_state(),null,2);render();
 if(syntheticExample)viewer?.focus_apparatus();else viewer?.focus_illumination();
 status('配置已加载');

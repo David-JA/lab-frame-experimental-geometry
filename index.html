@@ -1,2 +1,134 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="SSRF-BL12SW实验几何工作台：装置层级、运动学与单晶方向的交互式三维研究原型。"><link rel="icon" href="data:,"><title>SSRF-BL12SW 实验几何工作台</title></head><body><div id="app"></div><script type="module" src="/src/main.ts"></script></body></html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="SSRF-BL12SW 实验几何工作台，交互查看单晶衍射装置、样品照明和预测斑点。">
+  <link rel="icon" href="data:,">
+  <title>SSRF-BL12SW 实验几何工作台</title>
+</head>
+<body>
+<div id="app">
+  <header class="app-header">
+    <div class="app-title">
+      <svg class="mark" viewBox="0 0 40 40" aria-hidden="true">
+        <path fill="#12313d" d="M20 0 37.3 10v20L20 40 2.7 30V10Z"/>
+        <path d="m9 14 11-6 11 6v12l-11 6-11-6zM9 14l11 6 11-6M20 20v12" stroke="#59d6c7" stroke-width="1.6" fill="none"/>
+        <path d="M2 26 38 14" stroke="white" stroke-width="2"/><circle cx="20" cy="20" r="3" fill="#ffb444"/>
+      </svg>
+      <h1><span>SSRF-BL12SW</span> 实验几何工作台</h1>
+    </div>
+    <span id="model-identity" class="badge">合成配置 · 未实物标定</span>
+    <div class="header-actions">
+      <a class="feedback-link" href="https://github.com/David-JA/lab-frame-experimental-geometry/issues/new/choose" target="_blank" rel="noreferrer">反馈</a>
+      <a class="feedback-link" href="https://github.com/David-JA/lab-frame-experimental-geometry" target="_blank" rel="noreferrer" aria-label="GitHub 仓库">GitHub ↗</a>
+      <button id="open-config"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6h4m4 0h8M2 14h9m4 0h3"/><circle cx="8" cy="6" r="2"/><circle cx="13" cy="14" r="2"/></svg>配置</button>
+      <button id="open-diffraction"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><circle cx="10" cy="10" r="2"/><path d="M5 8h2m6 4h2M8 15v-2m4-6V5"/></svg>衍射预览</button>
+    </div>
+  </header>
+  <main class="workbench">
+    <aside class="left" aria-label="装置与参数">
+      <div class="panel-heading">
+        <h2>装置</h2>
+        <div class="fold-actions">
+          <button id="expand-devices" aria-label="展开装置树">展开</button>
+          <button id="collapse-devices" aria-label="收起装置树">收起</button>
+        </div>
+      </div>
+      <div id="devices"></div>
+    </aside>
+    <section class="viewport-wrap" aria-label="三维观察工作区">
+      <div class="settings-row">
+        <div id="sample-model-controls" class="sample-model-controls" hidden>
+          <label><span id="sample-model-name">样品模型</span><select id="sample-model"></select></label>
+          <button id="edit-sample-model" type="button">编辑尺寸</button>
+          <span id="sample-mount-readout" class="small" hidden></span>
+        </div>
+        <label class="diagnostic-toggle"><input id="coordinate-diagnostics" type="checkbox">坐标与方向</label>
+      </div>
+      <div id="diagnostic-guide" class="diagnostic-guide" hidden>
+        <label>查看 <select id="diagnostic-preset" aria-label="要看的坐标或方向">
+          <option value="crystal">晶体坐标</option><option value="lattice">晶格方向</option>
+          <option value="devices">装置坐标</option><option value="all">全部对照</option>
+        </select></label>
+        <span id="diagnostic-explanation"></span><button id="open-display-settings">图层设置</button>
+      </div>
+      <div class="toolbar">
+        <div class="camera-actions" role="group" aria-label="相机取景">
+          <button id="camera-all">全景</button>
+          <button id="camera-apparatus">装置近景</button>
+          <button id="camera-sample">样品近景</button>
+          <button id="camera-illumination" title="保留滑台，近看光束与样品">照明近景</button>
+          <button id="camera-macro" title="只显示样品与入射束，按两者范围取景">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.8"/><path d="m13 13 5 5M5.5 8.5h6M8.5 5.5v6"/></svg>微距</button>
+        </div>
+        <span id="selected-caption" class="selected-caption"></span>
+      </div>
+      <div id="viewport">
+        <div class="beam-legend" hidden><i></i>入射束 +Z <span id="beam-size"></span></div>
+        <div id="isolation"></div>
+        <svg id="compass" viewBox="-44 -44 88 88" aria-label="LAB 正轴在当前视图中的投影">
+          <g color="#ff8179"><line/><text>X</text></g>
+          <g color="#5ce0ad"><line/><text>Y</text></g>
+          <g color="#83bdff"><line/><text>Z</text></g>
+          <circle r="3" fill="#fff"/>
+        </svg>
+        <div class="scale" title="透视相机目标点所在深度，平行于画面的近似比例">
+          <span></span><i></i>
+        </div>
+      </div>
+      <div class="key-readings" aria-label="关键几何读数">
+        <div><span>带轴误差</span><strong id="key-alignment">—</strong></div>
+        <div><span>目标点 → φ 轴</span><strong id="key-phi">—</strong></div>
+        <div><span>样品中心 → θ 轴</span><strong id="key-theta">—</strong></div>
+        <button id="open-details">读数详情</button>
+        <p id="beam-offset" hidden></p>
+        <p id="target-summary"></p>
+      </div>
+      <div class="workspace-status">
+        <span id="status" role="status"></span>
+        <span class="navigation-hint">左键拖动旋转 · 中键拖动平移 · 滚轮缩放</span>
+      </div>
+    </section>
+    <aside id="diffraction-panel" hidden></aside>
+  </main>
+  <dialog id="workspace-drawer" class="workspace-drawer" aria-labelledby="drawer-title">
+  <div class="drawer-heading">
+  <h2 id="drawer-title">配置与显示</h2><button id="close-drawer" aria-label="关闭工具抽屉">关闭</button></div>
+  <div class="drawer-tabs" role="tablist" aria-label="工具分类"><button role="tab" id="tab-config" aria-controls="panel-config">配置</button><button role="tab" id="tab-details" aria-controls="panel-details">读数与显示</button><button role="tab" id="tab-coincident" aria-controls="panel-coincident">重合位置</button></div>
+<p id="drawer-status" class="small" aria-live="polite"></p>
+  <section id="panel-config" role="tabpanel" aria-labelledby="tab-config">
+  <h3>保存或载入配置</h3>
+  <div class="actions"><button id="export">保存配置文件</button><label class="file">选择配置文件<input id="file" type="file" accept=".json,application/json"></label><button id="apply-file" disabled>载入配置</button></div>
+  <details id="json-settings" class="info-card"><summary>查看或编辑 JSON（高级）</summary><textarea id="config" aria-label="配置文件 JSON（高级）" spellcheck="false"></textarea>
+  <div class="actions"><button id="show-current">填入当前配置</button><button id="compare">查看差异</button><button id="restore">应用编辑后的配置</button></div>
+  <pre id="comparison" class="readout">导入或编辑 JSON 后可先比较；比较不会移动设备。</pre></details>
+  <section class="reset-section">
+  <h3>恢复示例配置</h3>
+  <p class="small">以下操作改变装配与运动状态，不是恢复相机视角。</p><button id="reset">恢复默认示例</button>
+  </section>
+  <p class="small">示例不是实物标定。视觉杆不参与机构求解，未配置行程不代表硬件运动许可。</p>
+  </section>
+<section id="panel-details" role="tabpanel" aria-labelledby="tab-details" hidden>
+  <h3>空间与晶体读数</h3>
+  <pre id="readout" class="readout coords"></pre>
+  <h3>可显示的坐标与方向</h3><label class="check"><input id="drawer-diagnostics" type="checkbox">显示坐标与方向</label>
+  <div id="display"></div>
+  <p class="small">先在主视图选择要看的类型。以下开关决定各类箭头是否可见，并随配置保存；查看类型和总开关只影响当前画面。</p>
+  <div id="axis-legend" class="small"><span class="phi-key">φ 轴</span> · <span class="theta-key">θ 轴</span> · <span class="beam-key">beam +Z</span></div>
+  <p id="direction-legend" class="small">X/Y/Z 分别为红/绿/蓝；晶体坐标用实线，晶格方向用虚线，观察目标用品红。箭头长度仅供示意。</p>
+  <details class="info-card"><summary>运动继承与渲染检查</summary>
+  <pre id="inheritance" class="readout"></pre>
+  <div id="diagnostics"></div></details>
+  <p class="small"><a href="https://github.com/David-JA/obsidian/issues/38" target="_blank" rel="noreferrer">需求与验收 · Obsidian #38</a></p>
+  </section>
+<section id="panel-coincident" role="tabpanel" aria-labelledby="tab-coincident" hidden>
+  <h3>同一位置的对象</h3>
+  <p class="small">这里列出三维位置相同的对象；画面上看起来重叠，不一定处在同一位置。位置相同也不代表方向相同。</p>
+  <div id="coincident-details">点击场景中的重合位置标记，查看对应对象。</div>
+  </section>
+  </dialog>
+</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

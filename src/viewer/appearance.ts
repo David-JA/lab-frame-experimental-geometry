@@ -3,10 +3,10 @@ import * as THREE from 'three';
 // Display-only finishes. Input colors remain in the saved configuration.
 export type Finish = 'alloy' | 'coated' | 'graphite' | 'specimen';
 const finishes = {
-  alloy: {metalness:.85, roughness:.48, envMapIntensity:1.1, neutralMix:.12},
+  alloy: {metalness:.78, roughness:.34, envMapIntensity:1.18, neutralMix:.12},
   coated: {metalness:0, roughness:.58, envMapIntensity:.45, neutralMix:.28},
-  graphite: {metalness:0, roughness:.72, envMapIntensity:.4, neutralMix:.06},
-  specimen: {metalness:0, roughness:.62, envMapIntensity:.45, neutralMix:0},
+  graphite: {metalness:.4, roughness:.45, envMapIntensity:.9, neutralMix:.06},
+  specimen: {metalness:.8, roughness:.28, envMapIntensity:1.6, neutralMix:0},
 } satisfies Record<Finish, {metalness:number;roughness:number;envMapIntensity:number;neutralMix:number}>;
 
 /** One small, deterministic packed texture: R=height, G=roughness. No displacement. */
@@ -26,13 +26,17 @@ export function brushedTexture(){
 
 /** Small procedural studio reflection field; no external HDR assets or new geometry. */
 export function studioEnvironment(){
-  const width=128,height=64,data=new Float32Array(width*height*4);
+  const width=256,height=128,data=new Float32Array(width*height*4);
   const key=new THREE.Vector3(-1,.8,1).normalize(),rim=new THREE.Vector3(1,.4,-1).normalize();
   for(let y=0;y<height;y++)for(let x=0;x<width;x++){
     const phi=(x+.5)/width*2*Math.PI,theta=(y+.5)/height*Math.PI;
     const direction=new THREE.Vector3(-Math.sin(theta)*Math.cos(phi),Math.cos(theta),Math.sin(theta)*Math.sin(phi));
-    const value=.35+.55*Math.max(direction.y,0)+1.6*Math.pow(Math.max(direction.dot(key),0),28)+.7*Math.pow(Math.max(direction.dot(rim),0),22);
-    const i=(y*width+x)*4;data[i]=data[i+1]=data[i+2]=value;data[i+3]=1;
+    // Two tall strip lights read as long highlights on cylindrical bearings.
+    const strip=Math.pow(Math.abs(Math.cos(phi+.35)),120)*Math.pow(Math.sin(theta),3);
+    const value=.095+.58*Math.max(direction.y,0)+3.4*Math.pow(Math.max(direction.dot(key),0),16)
+      +2.6*Math.pow(Math.max(direction.dot(rim),0),20)+4.5*strip;
+    const i=(y*width+x)*4;
+    data[i]=value*.95;data[i+1]=value;data[i+2]=value*1.06;data[i+3]=1;
   }
   const texture=new THREE.DataTexture(data,width,height,THREE.RGBAFormat,THREE.FloatType);
   texture.name='neutral-studio-reflections';texture.mapping=THREE.EquirectangularReflectionMapping;
@@ -40,11 +44,27 @@ export function studioEnvironment(){
   texture.needsUpdate=true;return texture;
 }
 
+/** Soft contact cue below a freestanding base. No part in the physical bounds or picking. */
+export function contactFootprint(){
+  const geometry=new THREE.RingGeometry(0,1,48,12);
+  const color=new THREE.BufferAttribute(new Float32Array(geometry.attributes.position.count*4),4);
+  for(let i=0;i<color.count;i++){
+    const r=Math.hypot(geometry.attributes.position.getX(i),geometry.attributes.position.getY(i));
+    color.setXYZW(i,.004,.009,.018,.83*(1-THREE.MathUtils.smoothstep(r,.3,1)));
+  }
+  geometry.setAttribute('color',color);
+  const footprint=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({
+    vertexColors:true,transparent:true,depthWrite:false,toneMapped:false,
+  }));
+  footprint.rotation.x=-Math.PI/2;
+  return footprint;
+}
+
 export function surfaceMaterial(finish:Finish,color:THREE.ColorRepresentation,brush:THREE.Texture){
   const {neutralMix,...parameters}=finishes[finish];
   const material=new THREE.MeshStandardMaterial({
     ...parameters,color:new THREE.Color(color).lerp(new THREE.Color('#aeb4b8'),neutralMix),
-    ...(finish==='alloy'?{roughnessMap:brush,bumpMap:brush,bumpScale:.06}:{}),
+    ...(finish==='alloy'||finish==='specimen'?{roughnessMap:brush,bumpMap:brush,bumpScale:finish==='alloy'?.06:.012}:{}),
   });
   material.name=finish;return material;
 }

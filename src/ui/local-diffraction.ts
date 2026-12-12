@@ -1,6 +1,7 @@
 import type { Scene } from '../core/scene';
-import type { DiffractionSettings } from '../core/types';
+import type { DiffractionSettings, IntensityModel } from '../core/types';
 import { detectorPanel,DiffractionModel } from '../diffraction/model';
+import { previewPresets } from '../diffraction/presets';
 import { LOCAL_SIZE,localRectangle,rawWindow } from '../diffraction/local';
 import type { RawRectangle } from '../diffraction/forward';
 
@@ -10,8 +11,11 @@ const NS='http://www.w3.org/2000/svg';
 export class LocalDiffraction {
   #model=new DiffractionModel();#open=false;#active=false;#moving=false;#drag?:{pointer:number;before:RawRectangle;du:number;dv:number};
   #rect=localRectangle(2144,2144);#token=0;#timer?:ReturnType<typeof setTimeout>;#key='';#scene?:Scene;
-  #state='closed';#gray=100;#adapted=false;#image?:ReturnType<typeof rawWindow>;#overlay?:SVGRectElement;
-  constructor(private host:HTMLElement,private plot:SVGSVGElement,private context:()=>Context|undefined){
+  #state='closed';#mode:IntensityModel['kind']='gaussian_3d';
+  #scales=new Map<IntensityModel['kind'],{gray:number;source:'manual'|'fit'}>();
+  get #gray(){return this.#scales.get(this.#mode)?.gray??previewPresets[this.#mode].localGray;}
+  #image?:ReturnType<typeof rawWindow>;#overlay?:SVGRectElement;
+  constructor(private host:HTMLElement,private plot:SVGSVGElement,private context:()=>Context|undefined,private initialSpot:()=>{u:number;v:number}|undefined){
     host.className='local-diffraction';
     host.innerHTML=`<button id="dp-local-toggle" aria-expanded="false">打开局部原始像素窗口</button><div id="dp-local-content" hidden>
 <p class="small">${LOCAL_SIZE}×${LOCAL_SIZE} raw · 每格一个原始像素。点击全局图或选择 HKL 定位；拖动框，松手后计算。运动中暂停局部精算。</p>
@@ -24,11 +28,11 @@ export class LocalDiffraction {
       if(this.#state!=='resolved'||!this.#image){this.status('当前局部结果无效或未完成，不能适配亮度。');return;}
       const peak=this.#image.data.reduce((a,b)=>Math.max(a,b),0);
       if(!(peak>0)){this.status('窗口内无信号，无法适配亮度；保留原标尺。');return;}
-      this.#gray=peak;this.#adapted=true;this.paint();
+      this.#scales.set(this.#mode,{gray:peak,source:'fit'});this.paint();
     };
     this.el<HTMLInputElement>('gray').onchange=()=>{
       const value=Number(this.el<HTMLInputElement>('gray').value);
-      if(Number.isFinite(value)&&value>0){this.#gray=value;this.#adapted=false;}
+      if(Number.isFinite(value)&&value>0)this.#scales.set(this.#mode,{gray:value,source:'manual'});
       this.paint();
     };
     plot.addEventListener('pointerdown',this.down);plot.addEventListener('pointermove',this.move);
@@ -44,12 +48,20 @@ export class LocalDiffraction {
     if(open&&!this.context()?.p.intensity_model)return;
     this.#open=open;this.el('content').hidden=!open;this.el('toggle').setAttribute('aria-expanded',String(open));
     this.el('toggle').textContent=open?'关闭局部原始像素窗口':'打开局部原始像素窗口';
-    if(open){const c=this.context();if(c){this.#rect=localRectangle(...this.center(c));}this.submit();}
+    if(open){
+      const c=this.context(),spot=this.initialSpot();
+      if(spot)this.#rect=localRectangle(spot.u,spot.v);
+      else if(c)this.#rect=localRectangle(...this.center(c));
+      this.submit();
+    }
     else{this.cancel();this.#drag=undefined;this.state('closed','局部窗口已关闭。');}
     this.overlay();
     this.el<HTMLButtonElement>('toggle').disabled=!this.context()?.p.intensity_model&&!this.#open;
   }
   private center(c:Context):[number,number]{const p=detectorPanel(c.scene,c.p.detector_id);return [(p.pixels[0]-1)/2,(p.pixels[1]-1)/2];}
+  resetScale(mode?:IntensityModel['kind']){
+    if(mode)this.#scales.delete(mode);else this.#scales.clear();
+  }
   update(moving:boolean){
     const stopped=this.#moving&&!moving;this.#moving=moving;const c=this.context();
     this.el<HTMLButtonElement>('toggle').disabled=!c?.p.intensity_model&&!this.#open;
@@ -98,6 +110,7 @@ export class LocalDiffraction {
         if(token!==this.#token||this.context()?.scene!==scene||scene.revision!==revision)return;
         const images=r.images??[],evaluations=images.reduce((s,i)=>s+i.evaluations,0),cells=images.reduce((s,i)=>s+i.tile.data.length,0),involved=images.filter(i=>i.raw_roi_pixels>0),visited=images.reduce((s,i)=>s+i.visited_cells,0),completed=images.reduce((s,i)=>s+i.completed_cells,0);
         const image=rawWindow(images.map(i=>i.tile),r.panel.pixels,rect),sum=image.data.reduce((a,b)=>a+b,0),valid=r.integration_status==='resolved';
+        this.#mode=p.intensity_model!.kind;
         this.#image=image;
         this.host.dataset.result=JSON.stringify({scope:'roi',rectangle:rect,revision,status:r.integration_status,stride:1,algorithm:p.intensity_model?.kind==='gaussian_3d'?'gaussian-plane-with-ring-fallback':'rings',sum:valid?sum:null,partial_sum:valid?null:sum,pixels:Array.from(image.data),mask:Array.from(image.mask),hkls:involved.map(i=>i.hkl),allocated_cells:cells,visited_cells:visited,completed_cells:completed,evaluations,ms:r.duration_ms,gray_max:this.#gray,reflections:involved.map(i=>({hkl:i.hkl,status:i.status,reason:i.reason,pixel_sum:i.pixel_sum,sphere_integral:i.sphere_integral,tail_bound:i.tail_bound,error_scale:i.error_scale,scale_kind:i.scale_kind,estimated_quadrature_error:i.estimated_quadrature_error,visited_cells:i.visited_cells,completed_cells:i.completed_cells,plane_cells:i.plane_cells,fallback_cells:i.fallback_cells,plane_evaluations:i.plane_evaluations,evaluations:i.evaluations}))});
         const stats=`${involved.length} 个参与HKL；分配 ${cells} / 已完成 ${completed} 个反射-像素单元，${evaluations} 次求值，${r.duration_ms.toFixed(1)} ms。`;
@@ -108,13 +121,15 @@ export class LocalDiffraction {
   }
   private paint(){
     const canvas=this.el<HTMLCanvasElement>('image'),ctx=canvas.getContext('2d')!,out=ctx.createImageData(LOCAL_SIZE,LOCAL_SIZE);
+    const upper=this.#gray,scale=this.#scales.get(this.#mode)?.source??'preset';
     for(let i=0;i<LOCAL_SIZE*LOCAL_SIZE;i++){
-      const outside=this.#image&&!this.#image.mask[i],gray=outside?(((i%LOCAL_SIZE+Math.floor(i/LOCAL_SIZE))%12<6)?85:125):Math.round(255*Math.min(1,(this.#image?.data[i]??0)/this.#gray));
+      const outside=this.#image&&!this.#image.mask[i],gray=outside?(((i%LOCAL_SIZE+Math.floor(i/LOCAL_SIZE))%12<6)?85:125):Math.round(255*Math.min(1,(this.#image?.data[i]??0)/upper));
       out.data[4*i]=out.data[4*i+1]=out.data[4*i+2]=gray;out.data[4*i+3]=255;
     }
     ctx.putImageData(out,0,0);this.el<HTMLInputElement>('gray').value=String(this.#gray);
-    if(this.host.dataset.result){const r=JSON.parse(this.host.dataset.result);r.gray_max=this.#gray;r.gray_adapted=this.#adapted;this.host.dataset.result=JSON.stringify(r);}
-    this.el('scale').textContent=`每原始像素积分信号；灰度上限 ${this.#gray.toPrecision(6)}；${this.#adapted?'已人工适配一次':'初值/手动标尺'}。`;
+    if(this.host.dataset.result){const r=JSON.parse(this.host.dataset.result);r.gray_max=upper;r.gray_adapted=scale==='fit';this.host.dataset.result=JSON.stringify(r);}
+    const origin={preset:'演示预设',manual:'手动标尺',fit:'已人工适配一次'}[scale];
+    this.el('scale').textContent=`每原始像素积分信号 · 灰度上限 ${this.#gray.toPrecision(6)}（${origin}）`;
   }
   dispose(){this.cancel();this.plot.removeEventListener('pointerdown',this.down);this.plot.removeEventListener('pointermove',this.move);this.plot.removeEventListener('pointerup',this.up);this.plot.removeEventListener('pointercancel',this.cancelDrag);}
 }

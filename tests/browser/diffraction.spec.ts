@@ -1,5 +1,74 @@
 import { test, expect, type Page } from '@playwright/test';
 
+for(const first of ['gaussian_3d','uniform_sphere_3d']){
+  test('LAB preset paints real signal without manual adjustments: '+first,async({page})=>{
+    await page.goto('http://127.0.0.1:4173/');await page.locator('#open-diffraction').click();
+    const panel=page.locator('#diffraction-panel'),select=page.locator('#dp-intensity');
+    const snapshot=()=>page.locator('#readout').evaluate(el=>JSON.parse(el.dataset.state!).snapshot);
+    const before=await snapshot();
+    if(first==='uniform_sphere_3d'){
+      await page.locator('#dp-diameter').fill('0.001');await page.locator('#dp-diameter').press('Tab');
+    }
+    const visibleFrame=async()=>{
+      await expect(panel).toHaveAttribute('data-integration','resolved');
+      // Read the intensity raster alone. Labels and the direct-beam cross cannot pass this test.
+      const peak=await page.locator('.diffraction-intensity').evaluate(async el=>{
+        const image=new Image();image.src=el.getAttribute('href')!;await image.decode();
+        const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;
+        const ctx=canvas.getContext('2d')!;ctx.drawImage(image,0,0);
+        return ctx.getImageData(0,0,image.width,image.height).data.reduce((m,x,i)=>i%4===0?Math.max(m,x):m,0);
+      });
+      expect(peak).toBeGreaterThan(200);expect(peak).toBeLessThan(255);
+      await expect(panel.locator('.diffraction-hkl-label')).toHaveCount(8);
+    };
+    await select.selectOption(first);await visibleFrame();
+    const initial=await snapshot();
+    expect(initial.assembly).toEqual(before.assembly);expect(initial.experiment_state).toEqual(before.experiment_state);
+    await page.locator('#dp-local-toggle').click();
+    await expect(page.locator('#dp-local')).toHaveAttribute('data-state','resolved');
+    const local=await page.locator('#dp-local').evaluate(el=>JSON.parse(el.dataset.result!));
+    expect(local.sum).toBeGreaterThan(0);expect(Math.max(...local.pixels)/local.gray_max).toBeGreaterThan(.75);
+    const localGray=page.locator('#dp-local-gray');
+    await localGray.fill('12');await localGray.press('Tab');
+    await page.locator('#dp-local-toggle').click();
+    const width=page.locator(first==='gaussian_3d'?'#dp-sigma':'#dp-diameter');
+    await page.locator('#dp-width-down').click();const changed=await width.inputValue();
+    await page.locator('#dp-gray-max').fill('12');await page.locator('#dp-gray-max').press('Tab');
+    await select.selectOption(first==='gaussian_3d'?'uniform_sphere_3d':'gaussian_3d');await visibleFrame();
+    await page.locator('#dp-local-toggle').click();
+    await expect(page.locator('#dp-local')).toHaveAttribute('data-state','resolved');
+    expect(Number(await localGray.inputValue())).toBeLessThan(.01);
+    await select.selectOption('legacy');
+    if(first==='uniform_sphere_3d')await expect(page.locator('#dp-diameter')).toHaveValue('0.001');
+    await select.selectOption(first);
+    await expect(localGray).toHaveValue('12');
+    await expect(width).toHaveValue(changed);await expect(page.locator('#dp-gray-max')).toHaveValue('12');
+    await page.locator('#dp-display-threshold').fill('50');await page.locator('#dp-display-threshold').press('Tab');
+    await page.locator('#dp-width-default').click();await visibleFrame();
+    await expect(localGray).toHaveValue(String(local.gray_max));
+    await expect(page.locator('#dp-display-threshold')).toHaveValue('0');
+    await page.locator('#dp-reset').click();await visibleFrame();
+    expect((await snapshot()).diffraction).toEqual(initial.diffraction);
+  });
+}
+
+test('A Gaussian configuration round trip retains the legacy diameter without using it for the sphere preset',async({page})=>{
+  await page.goto('http://127.0.0.1:4173/');await page.locator('#open-diffraction').click();
+  const select=page.locator('#dp-intensity'),diameter=page.locator('#dp-diameter');
+  await diameter.fill('0.001');await diameter.press('Tab');await select.selectOption('gaussian_3d');
+  await page.locator('#open-config').click();
+  await page.locator('#json-settings').evaluate(el=>(el as HTMLDetailsElement).open=true);
+  await page.locator('#show-current').click();
+  const exported=JSON.parse(await page.locator('#config').inputValue()).diffraction;
+  expect(exported.intensity_model.kind).toBe('gaussian_3d');expect(exported.spot_diameter_invA).toBe(.001);
+  await page.locator('#restore').click();await page.locator('#close-drawer').click();
+  await select.selectOption('uniform_sphere_3d');await expect(diameter).toHaveValue('0.1');
+  await expect(page.locator('.diffraction-hkl-label')).toHaveCount(8);
+  await select.selectOption('legacy');await expect(diameter).toHaveValue('0.001');
+  await select.selectOption('gaussian_3d');await page.locator('#dp-match-width').click();
+  await select.selectOption('legacy');await expect(diameter).toHaveValue('0.001');
+});
+
 test('Broad-spot usability: adaptive grouping, honest raw mode, matching and one-shot brightness',async({page})=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto('http://127.0.0.1:4173/');await page.locator('#open-diffraction').click();
@@ -14,11 +83,11 @@ test('Broad-spot usability: adaptive grouping, honest raw mode, matching and one
   await page.locator('#dp-sampling').selectOption('raw');await expect(panel).toHaveAttribute('data-integration','unresolved');await expect(page.locator('#dp-status')).toContainText('预算');await expect(page.locator('#dp-status')).not.toContainText('Nonfinite');
   const beforeFailedFit=(await result()).gray_max;await page.locator('#dp-fit-gray').click();await expect(page.locator('#dp-status')).toContainText('积分尚未完成');expect((await result()).gray_max).toBe(beforeFailedFit);
   await page.locator('#dp-sampling').selectOption('adaptive');await expect(panel).toHaveAttribute('data-integration','resolved');
-  await page.locator('#dp-width-default').click();await expect(page.locator('#dp-sigma')).toHaveValue('0.001');
-  await page.locator('#dp-width-down').click();expect(Number(await page.locator('#dp-sigma').inputValue())).toBeCloseTo(.0008,10);
-  await page.locator('#dp-width-up').click();expect(Number(await page.locator('#dp-sigma').inputValue())).toBeCloseTo(.001,10);
-  await page.locator('#dp-match-width').click();await expect(page.locator('#dp-intensity')).toHaveValue('uniform_sphere_3d');expect(Number(await page.locator('#dp-diameter').inputValue())).toBeCloseTo(4*Math.sqrt(Math.log(2))*.001,7);
-  await page.locator('#dp-match-width').click();await expect(page.locator('#dp-intensity')).toHaveValue('gaussian_3d');expect(Number(await page.locator('#dp-sigma').inputValue())).toBeCloseTo(.001,10);
+  await page.locator('#dp-width-default').click();await expect(page.locator('#dp-sigma')).toHaveValue('0.02');
+  await page.locator('#dp-width-down').click();expect(Number(await page.locator('#dp-sigma').inputValue())).toBeCloseTo(.016,10);
+  await page.locator('#dp-width-up').click();expect(Number(await page.locator('#dp-sigma').inputValue())).toBeCloseTo(.02,10);
+  await page.locator('#dp-match-width').click();await expect(page.locator('#dp-intensity')).toHaveValue('uniform_sphere_3d');expect(Number(await page.locator('#dp-diameter').inputValue())).toBeCloseTo(4*Math.sqrt(Math.log(2))*.02,7);
+  await page.locator('#dp-match-width').click();await expect(page.locator('#dp-intensity')).toHaveValue('gaussian_3d');expect(Number(await page.locator('#dp-sigma').inputValue())).toBeCloseTo(.02,10);
   await page.locator('#dp-sigma').fill('0.01');await page.locator('#dp-sigma').press('Tab');await page.locator('#dp-fit-gray').click();
   await panel.evaluate(el=>el.scrollTop=0);await page.screenshot({path:'artifacts/issue3-usability/desktop.png'});
   await page.setViewportSize({width:390,height:844});await page.screenshot({path:'artifacts/issue3-usability/mobile.png',fullPage:true});
@@ -33,6 +102,8 @@ test('Issue 3 A: 3D integrated modes preserve fixed scale, raw totals, configura
   const panel=page.locator('#diffraction-panel'),result=()=>panel.evaluate(el=>JSON.parse((el as HTMLElement).dataset.result!));
   const snapshot=()=>page.locator('#readout').evaluate(el=>JSON.parse((el as HTMLElement).dataset.state!).snapshot);
   await page.locator('#dp-intensity').selectOption('gaussian_3d');
+  // Explicitly request a narrow peak for the raw-pixel conservation check.
+  await page.locator('#dp-sigma').fill('0.001');await page.locator('#dp-sigma').press('Tab');
   await expect(panel).toHaveAttribute('data-integration','resolved');await expect(page.locator('.diffraction-intensity')).toHaveCount(1);
   expect((await result()).raw_sum).toBeGreaterThan(0);expect((await result()).preview_sum).toBeCloseTo((await result()).raw_sum,7);
   await expect(page.locator('#dp-diameter')).toBeDisabled();
@@ -49,11 +120,11 @@ test('Issue 3 A: 3D integrated modes preserve fixed scale, raw totals, configura
   await panel.evaluate(el=>el.scrollTop=0);await page.screenshot({path:'artifacts/issue3-forward/ui-desktop.png'});
   await page.locator('#dp-intensity').selectOption('legacy');expect((await snapshot()).diffraction.intensity_model).toBeUndefined();
   await page.locator('#dp-intensity').selectOption('gaussian_3d');await expect(page.locator('#dp-sigma')).toHaveValue('0.0004');
-  // Use a narrow sphere rather than the legacy .1 A^-1 demonstration diameter.
-  await page.locator('#dp-intensity').selectOption('legacy');await page.locator('#dp-diameter').fill('0.0008');await page.locator('#dp-diameter').press('Tab');
-  await page.locator('#dp-intensity').selectOption('uniform_sphere_3d');await expect(panel).toHaveAttribute('data-integration','resolved');
+  // Use a narrow integrated sphere to exercise the raw-pixel path independently of legacy.
+  await page.locator('#dp-intensity').selectOption('uniform_sphere_3d');await page.locator('#dp-diameter').fill('0.0008');await page.locator('#dp-diameter').press('Tab');
+  await expect(panel).toHaveAttribute('data-integration','resolved');
   await expect(page.locator('#dp-sigma')).toBeDisabled();expect((await result()).raw_sum).toBeGreaterThan(0);
-  await page.locator('#dp-intensity').selectOption('gaussian_3d');await page.locator('#dp-reset').click();await expect(page.locator('#dp-intensity')).toHaveValue('gaussian_3d');await expect(page.locator('#dp-sigma')).toHaveValue('0.001');
+  await page.locator('#dp-intensity').selectOption('gaussian_3d');await page.locator('#dp-reset').click();await expect(page.locator('#dp-intensity')).toHaveValue('gaussian_3d');await expect(page.locator('#dp-sigma')).toHaveValue('0.02');
   await page.locator('#dp-gray-max').fill('25');await page.locator('#dp-gray-max').press('Tab');
   await page.setViewportSize({width:390,height:844});await panel.evaluate(el=>el.scrollTop=0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:'artifacts/issue3-forward/ui-mobile.png',fullPage:true});

@@ -6,13 +6,15 @@ import { samplePreset } from '../diffraction/sample-models';
 import { point, direction, unit } from '../core/math';
 import { detectorSupport } from '../core/detector-support';
 import { SceneLabels, type SceneLabel, type LabelRole } from './scene-labels';
-import { viewPolicy, type ViewerCallbacks, type ViewerView } from './view-policy';
-import { brushedTexture, studioEnvironment, surfaceMaterial, type Finish } from './appearance';
+import { viewPolicy, type ViewerCallbacks, type CameraPreset, type ViewerView } from './view-policy';
+import { Linkages } from './linkages';
+import { MachineFinishes } from './machining';
+import { contactFootprint, brushedTexture, studioEnvironment, surfaceMaterial, type Finish } from './appearance';
 
 interface Body {id:string;mesh:THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>;color:THREE.Color;edges:THREE.LineBasicMaterial}
 interface PointerGesture {id:number;x:number;y:number;dragged:boolean}
 
-const colors={xyz:[0xb42318,0x00643f,0x1d4ed8],phi:0x8a5700,theta:0x6525a8,beam:0x006878,pivot:0x3f4e5c,sample:0x243e52,target:0xad0d65};
+const colors={xyz:[0xff625e,0x30db9e,0x64a8ff],phi:0xffc35c,theta:0xc39aff,beam:0xffb43b,pivot:0xafc3d9,sample:0xd3e5eb,target:0xff74b3};
 const ILLUMINATION_DISTANCE_MM=140;
 const vector=(p:Vec3)=>new THREE.Vector3(...p);
 function matrix(m:Mat4){
@@ -25,48 +27,96 @@ export class GeometryViewer {
   readonly controls:OrbitControls;
   #root=new THREE.Group();#dynamic=new THREE.Group();#annotations=new THREE.Group();#groups=new Map<string,THREE.Group>();
   #axes=new Map<string,THREE.AxesHelper>();#key='';#revision=-1;#maxError=0;#rodError=0;#detectorError=0;#crystalOriginError=0;#config?:SceneConfig;
+  #feet:{base:THREE.Mesh;shadow:ReturnType<typeof contactFootprint>}[]=[];
   #activePanels:{id:string;mesh:THREE.Mesh;width:number;height:number}[]=[];
   #bodies:Body[]=[];#geometry?:GeometryScene;#view:ViewerView={};#policy?:ReturnType<typeof viewPolicy>;
   #pointer?:PointerGesture;#raycaster=new THREE.Raycaster();
   #sampleFocus:Vec3=[0,200,0];#sampleRadius=100;
-  #diffraction?:DiffractionSettings;#illuminationView=false;
+  #diffraction?:DiffractionSettings;
+  #scope:CameraPreset='all';
+  #preset?:CameraPreset;
+  #frame?:number;
+  #draws=0;
+  #presetEye=new THREE.Vector3();
+  #presetTarget=new THREE.Vector3();
+  #disposed=false;
+  #settingCamera=false;
+  #annotationUnit=1;
+  #mechanics=new Linkages();
   #labels:SceneLabels;#labelEntries:SceneLabel[]=[];
   #observer:ResizeObserver;
   #grid:THREE.GridHelper;
   #brush=brushedTexture();
+  #finishes=new MachineFinishes();
   #environment=studioEnvironment();
   constructor(private container:HTMLElement,private callbacks:ViewerCallbacks={}){
-    this.scene.background=new THREE.Color('#eef0f1');
-    this.renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+    this.scene.background=null;
+    this.renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});
     this.renderer.outputColorSpace=THREE.SRGBColorSpace;
     this.renderer.toneMapping=THREE.NeutralToneMapping;this.renderer.toneMappingExposure=1;
     this.scene.environment=this.#environment;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
     this.renderer.domElement.setAttribute('aria-label','实验装置三维场景');container.append(this.renderer.domElement);
     this.#labels=new SceneLabels(container,position=>this.callbacks.onInspectCoincident?.(position));
-    this.controls=new OrbitControls(this.camera,this.renderer.domElement);this.controls.enableDamping=true;
+    this.controls=new OrbitControls(this.camera,this.renderer.domElement);this.controls.enableDamping=true;this.controls.dampingFactor=.2;
     this.controls.mouseButtons={LEFT:THREE.MOUSE.ROTATE,MIDDLE:THREE.MOUSE.PAN,RIGHT:null};
     this.controls.addEventListener('change',this.#onControlsChange);
+    this.controls.addEventListener('end',this.#wake);
     const canvas=this.renderer.domElement;
     canvas.addEventListener('pointerdown',this.#onPointerDown);
     canvas.addEventListener('pointermove',this.#onPointerMove);
     canvas.addEventListener('pointerup',this.#onPointerUp);
     canvas.addEventListener('pointercancel',this.#onPointerCancel);
-    this.scene.add(new THREE.HemisphereLight(0xf7f8fa,0xb0b5bb,.75));
-    const light=new THREE.DirectionalLight(0xfffaf2,2.5);light.position.set(-600,1200,800);this.scene.add(light);
-    const fill=new THREE.DirectionalLight(0xe8f0fa,.65);fill.position.set(700,500,-600);this.scene.add(fill);
-    const grid=this.#grid=new THREE.GridHelper(1800,18,0xc1c9cf,0xd7dde1);grid.position.y=-30;
-    grid.material.transparent=true;grid.material.opacity=.32;grid.material.toneMapped=false;this.scene.add(grid);
-    this.scene.add(this.#root,this.#dynamic,this.#annotations);this.reset_camera();
+    this.scene.add(new THREE.HemisphereLight(0xe1ebfa,0x586a85,.52));
+    const light=new THREE.DirectionalLight(0xfff4dd,2.1);light.position.set(-600,1200,800);this.scene.add(light);
+    const fill=new THREE.DirectionalLight(0xc0dcff,1.8);fill.position.set(700,500,-600);this.scene.add(fill);
+    const grid=this.#grid=new THREE.GridHelper(3400,34,0x7294aa,0x55758c);grid.position.y=-30;
+    grid.material.transparent=true;grid.material.opacity=.19;grid.material.toneMapped=false;this.scene.add(grid);
+    this.scene.add(this.#root,this.#dynamic,this.#annotations,this.#mechanics);this.reset_camera();
     this.#observer=new ResizeObserver(()=>this.resize());this.#observer.observe(container);this.resize();
-    this.renderer.setAnimationLoop(()=>{this.controls.update();this.renderer.render(this.scene,this.camera);this.#labels.render(this.camera);});
   }
-  #onControlsChange=()=>{if(this.#pointer)this.#pointer.dragged=true;};
+  // OrbitControls emits change during damping. Merge edits and camera events into one paint.
+  #wake=()=>this.#invalidate();
+  #invalidate(){
+    if(this.#disposed||this.#frame!==undefined)return;
+    this.#frame=window.requestAnimationFrame(()=>{
+      this.#frame=undefined;
+      const eye=this.camera.position.clone(),target=this.controls.target.clone();
+      this.controls.update();
+      const distance=this.camera.position.distanceTo(this.controls.target);
+      // OrbitControls uses an absolute 0.001 world-unit threshold. At microscopic
+      // scales a visible pan (or even a full wheel step) can be smaller than that.
+      const epsilon=Math.max(1e-11,distance*1e-6);
+      if(eye.distanceTo(this.camera.position)>epsilon||target.distanceTo(this.controls.target)>epsilon)this.#invalidate();
+      if(this.#preset&&(this.#presetEye.distanceTo(this.camera.position)>epsilon||this.#presetTarget.distanceTo(this.controls.target)>epsilon))this.#preset=undefined;
+      if(this.#scope==='macro')this.#macroClip(distance);
+      // Scale illustrative arrows, not their physical anchors. Only refresh
+      // annotations on a change of preset or a substantial zoom, never on orbit.
+      const close=this.#scope==='macro'||this.#scope==='illumination';
+      const unit=close&&this.#policy?.diagnostics?THREE.MathUtils.clamp(distance/430,1e-7,1):1;
+      if(this.#geometry&&(unit===1?this.#annotationUnit!==1:Math.abs(unit/this.#annotationUnit-1)>.1)){
+        this.#annotationUnit=unit;
+        this.update(this.#geometry);
+      }
+      this.renderer.render(this.scene,this.camera);
+      this.#draws++;
+      this.renderer.domElement.dataset.draws=String(this.#draws);
+      this.#labels.render(this.camera);
+      const scale=2*distance*Math.tan(THREE.MathUtils.degToRad(this.camera.getEffectiveFOV()/2))/Math.max(1,this.container.clientHeight);
+      this.callbacks.onCamera?.(this.#preset,this.#scope,this.camera.matrixWorldInverse.elements,scale);
+    });
+  }
+  #onControlsChange=()=>{
+    if(this.#pointer)this.#pointer.dragged=true;
+    if(!this.#settingCamera)this.#preset=undefined;
+    this.#invalidate();
+  };
   #onPointerDown=(event:PointerEvent)=>{
     if(this.#pointer){this.#pointer.dragged=true;return;}
     if(event.button===0&&event.isPrimary)this.#pointer={id:event.pointerId,x:event.clientX,y:event.clientY,dragged:false};
   };
   #onPointerMove=(event:PointerEvent)=>{
+    if(event.buttons)this.#invalidate();
     if(this.#pointer&&event.pointerId===this.#pointer.id&&Math.hypot(event.clientX-this.#pointer.x,event.clientY-this.#pointer.y)>5)this.#pointer.dragged=true;
   };
   #onPointerCancel=(event:PointerEvent)=>{if(event.pointerId===this.#pointer?.id)this.#pointer=undefined;};
@@ -77,7 +127,7 @@ export class GeometryViewer {
     if(!rect.width||!rect.height||event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)return;
     this.camera.updateMatrixWorld();this.#root.updateWorldMatrix(true,true);
     this.#raycaster.setFromCamera(new THREE.Vector2((event.clientX-rect.left)/rect.width*2-1,1-(event.clientY-rect.top)/rect.height*2),this.camera);
-    const hit=this.#raycaster.intersectObjects(this.#bodies.map(b=>b.mesh),false)[0];
+    const hit=this.#raycaster.intersectObjects(this.#bodies.filter(b=>b.mesh.visible).map(b=>b.mesh),false)[0];
     if(!hit)return;
     const id=hit.object.userData.deviceId as string;
     this.set_view({selectedDeviceId:id});this.callbacks.onSelect?.(id);
@@ -91,7 +141,7 @@ export class GeometryViewer {
     this.#root.updateWorldMatrix(true,true);
     const bounds=new THREE.Box3();
     for(const body of this.#bodies.filter(predicate)){
-      body.mesh.geometry.computeBoundingBox();
+      if(!body.mesh.geometry.boundingBox)body.mesh.geometry.computeBoundingBox();
       bounds.union(body.mesh.geometry.boundingBox!.clone().applyMatrix4(body.mesh.matrixWorld));
     }
     return bounds;
@@ -102,8 +152,17 @@ export class GeometryViewer {
     this.#placeCamera(center,distance,approach);
   }
   #placeCamera(center:THREE.Vector3,distance:number,approach:THREE.Vector3){
+    this.#settingCamera=true;
+    // Consume pending pan/rotation before placing a preset, even midway through a drag's damping tail.
+    this.controls.enableDamping=false;
+    this.controls.update();
     this.controls.target.copy(center);this.camera.position.copy(center).addScaledVector(approach.normalize(),distance);
     this.controls.update();
+    this.controls.enableDamping=true;
+    this.#settingCamera=false;
+    this.#preset=this.#scope;
+    this.#presetEye.copy(this.camera.position);this.#presetTarget.copy(this.controls.target);
+    this.#invalidate();
   }
   #viewDistance(center:THREE.Vector3,approach:THREE.Vector3,bounds:THREE.Box3[]){
     const outward=approach.clone().normalize();
@@ -120,20 +179,39 @@ export class GeometryViewer {
       }
     return distance;
   }
-  #setIlluminationView(active:boolean){
-    this.#illuminationView=active;
-    const showAnnotations=!active||!!this.#policy?.diagnostics;
+  #macroClip(distance:number){
+    this.camera.near=THREE.MathUtils.clamp(distance*.015,1e-6,1);
+    this.camera.far=Math.max(10000,distance*4);
+    this.camera.updateProjectionMatrix();
+  }
+  #setScope(scope:CameraPreset){
+    this.#scope=scope;
+    const macro=scope==='macro',close=macro||scope==='illumination';
+    const showAnnotations=!close||!!this.#policy?.diagnostics;
     this.#annotations.visible=showAnnotations;this.#labels.layer.hidden=!showAnnotations;
-    this.#axes.forEach((axes,id)=>axes.visible=!active&&!this.#policy?.diagnostics&&id===this.#policy?.selected?.output_frame);
+    this.#axes.forEach((axes,id)=>axes.visible=!close&&!this.#policy?.diagnostics&&id===this.#policy?.selected?.output_frame);
+    this.#grid.visible=!close;
+    for(const {shadow} of this.#feet)shadow.visible=!close;
+    this.#mechanics.visible=!macro;
+    for(const {mesh,id} of this.#bodies){
+      const type=this.#config?.devices.devices.find(d=>d.id===id)?.type;
+      mesh.visible=macro?id===this.#diffraction?.sample_id:!close||(type!=='detector'&&type!=='detector_support');
+    }
+    for(const panel of this.#activePanels)panel.mesh.visible=!close;
+    if(!macro){
+      this.controls.minDistance=0;
+      this.camera.near=1;this.camera.far=10000;this.camera.updateProjectionMatrix();
+    }
+    this.#invalidate();
   }
   reset_camera(){
-    this.#setIlluminationView(false);
+    this.#setScope('all');
     const box=this.#bodyBounds();
     if(box.isEmpty()){this.camera.position.set(950,640,1450);this.controls.target.set(0,180,400);this.controls.update();}
     else{const sphere=box.getBoundingSphere(new THREE.Sphere());this.#fitCamera(sphere.center,Math.max(sphere.radius,20));}
   }
-  focus_sample(){this.#setIlluminationView(false);this.#fitCamera(vector(this.#sampleFocus),this.#sampleRadius);this.#labels.render(this.camera);}
-  focus_illumination(){
+  focus_sample(){this.#setScope('sample');this.#fitCamera(vector(this.#sampleFocus),this.#sampleRadius);this.#labels.render(this.camera);}
+  focus_illumination(macro=false){
     const p=this.#diffraction,beam=this.#config?.assembly.beam.point_mm;
     if(!p||!beam)return;
     const bounds=this.#bodyBounds(body=>body.id===p.sample_id);
@@ -149,13 +227,24 @@ export class GeometryViewer {
       if(approach.y<0)approach.negate();
       approach.z=.22;
     }
-    this.#setIlluminationView(true);
+    this.#setScope(macro?'macro':'illumination');
     // Frame the beam at the sample depth, rather than fitting its full line toward the detector.
     const beamSection=new THREE.Box3(
       new THREE.Vector3(beam[0]-width/2,beam[1]-height/2,z),
       new THREE.Vector3(beam[0]+width/2,beam[1]+height/2,z),
     );
     const combined=bounds.clone().union(beamSection);
+    if(macro){
+      const target=combined.getCenter(new THREE.Vector3());
+      const radius=combined.getBoundingSphere(new THREE.Sphere()).radius;
+      this.controls.minDistance=Math.max(.0001,radius*1.08);
+      this.camera.near=this.controls.minDistance*.015;
+      const fit=this.#viewDistance(target,approach,[bounds,beamSection]);
+      const distance=Math.max(this.controls.minDistance,fit*1.38);
+      this.#macroClip(distance);
+      this.#placeCamera(target,distance,approach);
+      return;
+    }
     if(preset){
       const targets=[bounds,beamSection];
       if(this.#viewDistance(center,approach,targets)<=ILLUMINATION_DISTANCE_MM){
@@ -171,24 +260,27 @@ export class GeometryViewer {
     this.#fitCamera(sphere.center,Math.max(sphere.radius,2),approach);
   }
   focus_apparatus(){
-    this.#setIlluminationView(false);
+    this.#setScope('apparatus');
     const detectors=new Set(this.#config?.devices.devices.filter(d=>d.type==='detector'||d.type==='detector_support').map(d=>d.id));
     const box=this.#bodyBounds(body=>!detectors.has(body.id));
     if(box.isEmpty())return;
-    const sphere=box.getBoundingSphere(new THREE.Sphere());this.#fitCamera(sphere.center,Math.max(sphere.radius,20));this.#labels.render(this.camera);
+    const sphere=box.getBoundingSphere(new THREE.Sphere());this.#fitCamera(sphere.center,Math.max(sphere.radius,20),new THREE.Vector3(1.45,.62,-1));this.#labels.render(this.camera);
   }
-  resize(){const w=this.container.clientWidth,h=this.container.clientHeight;this.camera.aspect=w/Math.max(h,1);this.camera.updateProjectionMatrix();this.renderer.setSize(w,h,false);}
+  resize(){const w=this.container.clientWidth,h=this.container.clientHeight;this.camera.aspect=w/Math.max(h,1);this.camera.updateProjectionMatrix();this.renderer.setSize(w,h,false);
+    if(w&&h&&this.#preset==='macro')this.focus_illumination(true);
+    this.#invalidate();
+  }
   #clear(group:THREE.Group){
     group.traverse(o=>{
       if(o instanceof THREE.Mesh||o instanceof THREE.Line||o instanceof THREE.Sprite){
         if('geometry' in o)o.geometry.dispose();
         for(const m of Array.isArray(o.material)?o.material:[o.material]){
-          if('map' in m&&m.map instanceof THREE.Texture)m.map.dispose();m.dispose();
+          m.dispose(); // shared maps belong to the viewer
         }
       }
     });group.clear();
   }
-  #label(text:string,parent:THREE.Object3D,position:Vec3,role:LabelRole='frame',color=0x36566c,priority=1,options:Pick<SceneLabel,'visible'|'emphasis'|'targetPoint'|'caption'>={}){
+  #label(text:string,parent:THREE.Object3D,position:Vec3,role:LabelRole='frame',color=0x9bcede,priority=1,options:Pick<SceneLabel,'visible'|'emphasis'|'targetPoint'|'preferSide'|'caption'>={}){
     this.#labelEntries.push({text,parent,position:vector(position),role,color:'#'+color.toString(16).padStart(6,'0'),priority,...options});
   }
   #highlightBodies(){
@@ -204,10 +296,16 @@ export class GeometryViewer {
     const [x,y,z]=d.visual.size_mm;
     const finish:Finish=d.type==='hexapod'||d.type==='detector_support'||d.type==='theta'||d.type==='xy'?'alloy':d.type==='z_stage'?'graphite':d.crystal?'specimen':'coated';
     const material=surfaceMaterial(finish,d.visual.color,this.#brush);
-    const register=(frame:string,geometry:THREE.BufferGeometry,mat:THREE.MeshStandardMaterial,position:Vec3,part:string)=>{
+    const register=(frame:string,geometry:THREE.BufferGeometry,mat:THREE.MeshStandardMaterial,position:Vec3,part:string,rotation?:THREE.Quaternion)=>{
+      this.#finishes.apply(d,part,geometry,mat);
+      if(rotation)geometry.applyQuaternion(rotation);
       const mesh=new THREE.Mesh(geometry,mat);mesh.position.copy(vector(position));
       const edges=new THREE.LineBasicMaterial({color:0x4b545b,transparent:true,opacity:.24,toneMapped:false});
-      mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry,12),edges));mesh.userData.deviceId=d.id;mesh.userData.bodyPart=part;
+      mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry,25),edges));mesh.userData.deviceId=d.id;mesh.userData.bodyPart=part;
+      if(part==='support-carriage'||part==='rotary-base'){
+        const shadow=contactFootprint();
+        this.#root.add(shadow);this.#feet.push({base:mesh,shadow});
+      }
       this.#groups.get(frame)!.add(mesh);this.#bodies.push({id:d.id,mesh,color:mat.color.clone(),edges});return mesh;
     };
     if(sampleShape){
@@ -222,9 +320,8 @@ export class GeometryViewer {
     const registerFixed=(geometry:THREE.BufferGeometry,mat:THREE.MeshStandardMaterial,position:Vec3,part:string)=>{
       const f=this.#config!.assembly.frames.find(f=>f.id===d.output_frame)!;
       const rotation=new THREE.Quaternion(...f.mount.quaternion_xyzw);
-      geometry.applyQuaternion(rotation);
       const mounted=vector(position).applyQuaternion(rotation).add(vector(f.mount.position_mm));
-      return register(f.parent,geometry,mat,mounted.toArray() as Vec3,part);
+      return register(f.parent,geometry,mat,mounted.toArray() as Vec3,part,rotation);
     };
     if(d.type==='detector_support'){
       // Keep the LAB-aligned hardware behind the full calibrated panel envelope.
@@ -289,7 +386,7 @@ export class GeometryViewer {
     }
     if(d.detector){
       const [nu,nv]=d.detector.pixels,[px,py]=d.detector.pixel_size_mm;
-      const active=new THREE.Mesh(new THREE.PlaneGeometry(nu*px,nv*py),new THREE.MeshBasicMaterial({color:0x293743,toneMapped:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
+      const active=new THREE.Mesh(new THREE.PlaneGeometry(nu*px,nv*py),new THREE.MeshBasicMaterial({color:0x3a5267,toneMapped:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
       this.#groups.get(d.output_frame)!.add(active);
       this.#activePanels.push({id:d.id,mesh:active,width:nu*px,height:nv*py});
     }
@@ -299,7 +396,8 @@ export class GeometryViewer {
     }
   }
   #rebuild(c:SceneConfig,p?:DiffractionSettings){
-    this.#clear(this.#root);this.#groups.clear();this.#axes.clear();this.#bodies=[];this.#activePanels=[];this.#config=c;
+    this.#clear(this.#mechanics);this.#mechanics.build(c,this.#brush);
+    this.#clear(this.#root);this.#groups.clear();this.#axes.clear();this.#bodies=[];this.#activePanels=[];this.#feet=[];this.#config=c;
     const root=new THREE.Group();root.name='LAB';this.#root.add(root);this.#groups.set('LAB',root);
     const create=(id:string):THREE.Group=>{
       if(this.#groups.has(id))return this.#groups.get(id)!;
@@ -316,12 +414,12 @@ export class GeometryViewer {
     }
     c.devices.devices.forEach(d=>this.#body(d,d.id===p?.sample_id?p.sample_shape:undefined));
   }
-  #line(a:Vec3,b:Vec3,color:number,radius=1.5,metallic=false,parent=this.#annotations){
+  #line(a:Vec3,b:Vec3,color:number,radius=1.5){
     const delta=vector(b).sub(vector(a)),length=delta.length();
-    const mesh=new THREE.Mesh(new THREE.CylinderGeometry(radius,radius,1,16),metallic?surfaceMaterial('alloy',color,this.#brush):new THREE.MeshBasicMaterial({color,toneMapped:false}));
+    const mesh=new THREE.Mesh(new THREE.CylinderGeometry(radius,radius,1,16),new THREE.MeshBasicMaterial({color,toneMapped:false}));
     mesh.position.copy(vector(a).add(vector(b)).multiplyScalar(.5));mesh.scale.y=length;
     if(length>1e-12)mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());
-    parent.add(mesh);return mesh;
+    this.#annotations.add(mesh);return mesh;
   }
   #guide(a:Vec3,b:Vec3,color:number,overlay=false){
     const path=new THREE.BufferGeometry().setFromPoints([vector(a),vector(b)]);
@@ -332,22 +430,25 @@ export class GeometryViewer {
   #dashedLine(a:Vec3,b:Vec3,color:number,overlay=false,radius=1.1){
     const delta=vector(b).sub(vector(a)),length=delta.length();if(length<1e-12)return;
     const direction=delta.normalize();
-    for(let start=0;start<length;start+=19){
-      const line=this.#line(vector(a).addScaledVector(direction,start).toArray(),vector(a).addScaledVector(direction,Math.min(start+11,length)).toArray(),color,radius);
+    const step=19*this.#annotationUnit;
+    for(let start=0;start<length;start+=step){
+      const line=this.#line(vector(a).addScaledVector(direction,start).toArray(),vector(a).addScaledVector(direction,Math.min(start+11*this.#annotationUnit,length)).toArray(),color,radius);
       line.material.depthTest=!overlay;if(overlay)line.renderOrder=2;
     }
   }
   #marker(p:Vec3,color:number,label:string,pivot=false,visible=true,targetPoint=false,radius=4){
     if(visible){
-      const geometry=pivot?new THREE.OctahedronGeometry(7):new THREE.SphereGeometry(radius,14,10);
+      const geometry=pivot?new THREE.OctahedronGeometry(7*this.#annotationUnit):new THREE.SphereGeometry(Math.min(radius,4*this.#annotationUnit),14,10);
       const marker=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({color,wireframe:pivot,depthTest:false,toneMapped:false}));
       marker.position.copy(vector(p));if(targetPoint)marker.renderOrder=3;this.#annotations.add(marker);
     }
     this.#label(label,this.#annotations,p,'point',color,targetPoint?7:5,{visible,targetPoint});
   }
   #arrow(p:Vec3,d:Vec3,color:number,label:string|undefined,length=75,role:LabelRole='crystal',dashed=false,thinShaft=false){
-    const head=role==='target'?14:11,radius=role==='target'?1.5:1;
-    const arrow=new THREE.ArrowHelper(vector(d),vector(p),length,color,head,role==='target'?9:7);this.#annotations.add(arrow);
+    const scale=this.#annotationUnit;
+    length*=scale;
+    const head=(role==='target'?14:11)*scale,radius=(role==='target'?1.5:1)*scale;
+    const arrow=new THREE.ArrowHelper(vector(d),vector(p),length,color,head,(role==='target'?9:7)*scale);this.#annotations.add(arrow);
     arrow.line.visible=false;
     (arrow.cone.material as THREE.MeshBasicMaterial).depthTest=false;(arrow.cone.material as THREE.MeshBasicMaterial).toneMapped=false;arrow.cone.renderOrder=3;
     const end=p.map((x,i)=>x+d[i]*length) as Vec3;
@@ -358,10 +459,13 @@ export class GeometryViewer {
     if(label)this.#label(label,this.#annotations,end,role,color,role==='target'?5:3);
     return arrow;
   }
-  update(geometry:GeometryScene){
+  update(geometry:GeometryScene,view?:ViewerView){
+    if(view)this.#view={...this.#view,...view};
     this.#geometry=geometry;
     const c=geometry.save_state(),p=effectiveDiffraction(c);
-    const changedSample=this.#illuminationView && p && this.#diffraction?.sample_id!==p.sample_id;
+    const close=this.#scope==='illumination'||this.#scope==='macro';
+    const changedSample=this.#diffraction?.sample_id!==p?.sample_id;
+    const changedShape=this.#scope==='macro'&&JSON.stringify(this.#diffraction?.sample_shape)!==JSON.stringify(p?.sample_shape);
     this.#diffraction=p;
     const key=JSON.stringify([c.devices,c.assembly,p?.sample_id,p?.sample_shape]);
     this.#policy=viewPolicy(c,this.#view);const {selected,diagnostics,diagnosticPreset,layers,axisDeviceIds}=this.#policy;
@@ -370,15 +474,16 @@ export class GeometryViewer {
     if(primarySample)this.#sampleFocus=geometry.get_sample_point(primarySample.id).position;
     if(this.#key!==key){this.#rebuild(c,p);this.#key=key;}
     for(const [id,g]of this.#groups)g.matrix.copy(matrix(geometry.get_local_transform(id)));
-    this.#setIlluminationView(this.#illuminationView&&!!p);
-    if(changedSample)this.focus_illumination();
+    this.#setScope(this.#scope);
+    if(close&&!p)this.reset_camera();
+    else if(close&&(changedSample||changedShape))this.focus_illumination(this.#scope==='macro');
     this.#highlightBodies();this.#clear(this.#dynamic);this.#clear(this.#annotations);this.#labelEntries=[];
     const crystalFrames=new Set(c.devices.devices.filter(d=>d.crystal).map(d=>d.crystal!.frame));
     const integratedTheta=selected?.type==='theta'&&c.devices.devices.some(d=>d.type==='xy'&&d.integrated_into===selected.id);
     const selectedCaption=selected?(diagnostics&&diagnosticPreset==='all'?selected.id+' · '+selected.output_frame:integratedTheta?'XYθ':selected.crystal?'样品':'当前装置'):undefined;
     for(const [id,g]of this.#groups){
       const isSelected=id===selected?.output_frame,frameVisible=layers.frames&&(diagnosticPreset==='all'||id==='LAB'||isSelected),visible=isSelected||(crystalFrames.has(id)?layers.crystal:frameVisible);
-      if(!diagnostics||visible)this.#label(id,g,[0,0,0],'frame',0x36566c,isSelected?6:1,{visible,emphasis:isSelected?'selected':'plain',caption:isSelected?selectedCaption:undefined});
+      if(!diagnostics||visible)this.#label(id,g,[0,0,0],'frame',0x9bcede,isSelected?6:1,{visible,emphasis:isSelected?'selected':'plain',caption:isSelected?selectedCaption:undefined});
       if(frameVisible&&!crystalFrames.has(id)){
         const m=geometry.get_frame_transform('LAB',id).matrix,p=point(m,[0,0,0]);
         ([[1,0,0],[0,1,0],[0,0,1]] as Vec3[]).forEach((v,i)=>this.#arrow(p,unit(direction(m,v)),colors.xyz[i],diagnosticPreset==='devices'?(id==='LAB'?'实验室 ':'装置 ')+['X','Y','Z'][i]:undefined,id==='LAB'?60:38,'axis'));
@@ -388,7 +493,21 @@ export class GeometryViewer {
     const startZ=Math.min(pb[2]-250,sampleZ-100),endZ=Math.max(pb[2]+1200,sampleZ+100);
     this.#guide([pb[0],pb[1],startZ],[pb[0],pb[1],endZ],colors.beam);
     if(p){
-      const beam=new THREE.Mesh(new THREE.BoxGeometry(...p.beam_size_mm,endZ-startZ),new THREE.MeshBasicMaterial({color:colors.beam,toneMapped:false}));
+      const box=new THREE.BoxGeometry(...p.beam_size_mm,endZ-startZ);
+      // Distinguish the top and lateral faces without changing the rectangular aperture.
+      const colorsByFace=new THREE.BufferAttribute(new Float32Array(box.attributes.position.count*3),3);
+      for(let i=0;i<colorsByFace.count;i++){
+        const top=Math.abs(box.attributes.normal.getY(i))>.5;
+        colorsByFace.setXYZ(i,1,top?.72:.36,top?.22:.022);
+      }
+      box.setAttribute('color',colorsByFace);
+      const beam=new THREE.Mesh(box,new THREE.MeshBasicMaterial({
+        vertexColors:true,toneMapped:false,transparent:true,opacity:.8,depthWrite:false,
+      }));
+      const edges=new THREE.LineSegments(new THREE.EdgesGeometry(box),new THREE.LineBasicMaterial({
+        color:0xffcc68,toneMapped:false,transparent:true,opacity:.85,depthWrite:false,
+      }));
+      edges.renderOrder=1;beam.add(edges);
       beam.name='incident-beam';beam.position.set(pb[0],pb[1],(startZ+endZ)/2);this.#dynamic.add(beam);
     }
     if(deviceContext)this.#label('入射光束 +Z',this.#annotations,[pb[0],pb[1],pb[2]+700],'beam',colors.beam,2);
@@ -397,35 +516,23 @@ export class GeometryViewer {
       return {device:d,p:point(m,axis.point_mm),v:unit(direction(m,axis.direction))};
     });
     const coaxial=(a:typeof axes[number],b:typeof axes[number])=>vector(a.v).cross(vector(b.v)).length()<1e-8&&vector(a.p).sub(vector(b.p)).cross(vector(b.v)).length()<1e-6;
-    this.#rodError=0;this.#crystalOriginError=0;
-    for(const s of c.assembly.supports){
-      const a=point(geometry.get_frame_transform('LAB',s.base_frame).matrix,s.base_point_mm),b=point(geometry.get_frame_transform('LAB',s.moving_frame).matrix,s.moving_point_mm);
-      const owner=c.devices.devices.find(d=>d.type==='hexapod'&&d.output_frame===s.moving_frame);
-      const radius=owner?.visual.upper_disc_size_mm?owner.visual.size_mm[1]/2:4.5;
-      const color=owner?new THREE.Color(owner.visual.color).getHex():0xb9c3cc;
-      const rod=this.#line(a,b,color,radius,true,this.#dynamic);rod.updateMatrixWorld(true);
-      this.#rodError=Math.max(this.#rodError,new THREE.Vector3(0,-.5,0).applyMatrix4(rod.matrixWorld).distanceTo(vector(a)),new THREE.Vector3(0,.5,0).applyMatrix4(rod.matrixWorld).distanceTo(vector(b)));
-    }
+    this.#rodError=this.#mechanics.pose(geometry,c);
+    this.#crystalOriginError=0;
     let primaryTargetTip:THREE.Vector3|undefined;
     for(const d of c.devices.devices){
-      if(d.type==='z_stage'){
-        const f=c.assembly.frames.find(f=>f.id===d.output_frame)!,[x,y,z]=d.visual.size_mm;
-        const base=geometry.get_frame_transform('LAB',f.parent).matrix,top=geometry.get_world_transform(d.id).matrix;
-        for(const side of [-1,1])for(const diagonal of [-1,1]){
-          this.#line(point(base,[-diagonal*x*.4,side*y*.35,z]),point(top,[diagonal*x*.4,side*y*.35,-z]),0x30363c,3,false,this.#dynamic);
-        }
-      }
       if(d.type==='hexapod')this.#marker(geometry.get_pivot(d.id).position,colors.pivot,'旋转参考点',true,deviceContext&&(diagnosticPreset==='all'||selected?.id===d.id));
       if((d.type==='rotary'||d.type==='theta')&&axisDeviceIds.has(d.id)){
         const a=axes.find(a=>a.device.id===d.id)!,{p,v}=a;
         const focusDistance=vector(this.#sampleFocus).sub(vector(p)).dot(vector(v)),extent=Math.max(260,focusDistance+100);
-        const start=p.map((x,i)=>x-v[i]*80) as Vec3,end=p.map((x,i)=>x+v[i]*extent) as Vec3;
-        if(d.type==='theta')this.#dashedLine(start,end,colors.theta,true);else this.#line(start,end,colors.phi,1.2);
+        const scale=this.#annotationUnit;
+        const lower=scale<1?focusDistance-210*scale:-80,upper=scale<1?focusDistance+210*scale:extent;
+        const start=p.map((x,i)=>x+v[i]*lower) as Vec3,end=p.map((x,i)=>x+v[i]*upper) as Vec3;
+        if(d.type==='theta')this.#dashedLine(start,end,colors.theta,true,1.1*scale);else this.#line(start,end,colors.phi,1.2*scale);
         const shared=axes.find(b=>b.device.type!==d.type&&coaxial(a,b));
         if(d.type==='theta'&&shared)continue;
         const label=shared?'φ / θ 共轴':d.type==='rotary'?'φ 轴':'θ 轴';
-        const captionDistance=Math.max(-65,Math.min(extent===260?245:extent-15,focusDistance+60));
-        this.#label(label,this.#annotations,p.map((x,i)=>x+v[i]*captionDistance) as Vec3,'axis',d.type==='rotary'?colors.phi:colors.theta,4);
+        const captionDistance=scale<1?focusDistance+60*scale:Math.max(-65,Math.min(extent===260?245:extent-15,focusDistance+60));
+        this.#label(label,this.#annotations,p.map((x,i)=>x+v[i]*captionDistance) as Vec3,'axis',d.type==='rotary'?colors.phi:colors.theta,4,{preferSide:!!shared});
       }
       if(d.crystal){
         const p=geometry.get_sample_point(d.id,'center').position,target=geometry.get_sample_point(d.id).position,state=c.experiment_state.samples[d.id];
@@ -470,7 +577,15 @@ export class GeometryViewer {
       for(const p of [[0,0,0],[-panel.width/2,panel.height/2,0],[panel.width/2,-panel.height/2,0]] as Vec3[])
         this.#detectorError=Math.max(this.#detectorError,vector(p).applyMatrix4(panel.mesh.matrixWorld).distanceTo(vector(point(t,p))));
     }
-    const floor=this.#bodyBounds();if(!floor.isEmpty())this.#grid.position.y=floor.min.y-2;
+    const floor=this.#bodyBounds();
+    if(!floor.isEmpty())this.#grid.position.set(0,floor.min.y-2,Math.round((floor.max.z+floor.min.z)/200)*100);
+    for(const {base,shadow} of this.#feet){
+      const bounds=base.geometry.boundingBox!.clone().applyMatrix4(base.matrixWorld);
+      const size=bounds.getSize(new THREE.Vector3());
+      bounds.getCenter(shadow.position);shadow.position.y=this.#grid.position.y+.5;
+      shadow.scale.set(size.x*.85,size.z*.85,1);
+      shadow.material.opacity=1/(1+Math.max(0,bounds.min.y-floor.min.y)/30);
+    }
     if(this.#revision<0)this.reset_camera();
     this.#labels.set(this.#labelEntries,geometry.revision,{diagnostics:diagnostics&&diagnosticPreset==='all'});this.#labels.render(this.camera);
     this.#revision=geometry.revision;
@@ -483,14 +598,17 @@ export class GeometryViewer {
       size_s_mm:sample.geometry.boundingBox!.getSize(new THREE.Vector3()).toArray(),
       center_lab_mm:new THREE.Vector3().setFromMatrixPosition(sample.matrixWorld).toArray(),
     };
-    return {rendered_revision:this.#revision,frame_count:this.#groups.size,max_world_matrix_error:this.#maxError,max_support_endpoint_error_mm:this.#rodError,max_detector_plane_error_mm:this.#detectorError,max_crystal_origin_error_mm:this.#crystalOriginError,selected_device_id:this.#policy?.selected?.id??null,diagnostic_layers:{enabled:this.#policy?.diagnostics??false,...(this.#policy?.layers??{frames:false,crystal:false,lattice:false})},rendered_sample,webgl:true};
+    return {draw_count:this.#draws,rendered_revision:this.#revision,frame_count:this.#groups.size,max_world_matrix_error:this.#maxError,max_support_endpoint_error_mm:this.#rodError,max_detector_plane_error_mm:this.#detectorError,max_crystal_origin_error_mm:this.#crystalOriginError,selected_device_id:this.#policy?.selected?.id??null,diagnostic_layers:{enabled:this.#policy?.diagnostics??false,...(this.#policy?.layers??{frames:false,crystal:false,lattice:false})},rendered_sample,webgl:true};
   }
   dispose(){
-    this.renderer.setAnimationLoop(null);this.#observer.disconnect();
+    this.#disposed=true;
+    if(this.#frame!==undefined)window.cancelAnimationFrame(this.#frame);
+    this.#observer.disconnect();
     const canvas=this.renderer.domElement;
     canvas.removeEventListener('pointerdown',this.#onPointerDown);canvas.removeEventListener('pointermove',this.#onPointerMove);
     canvas.removeEventListener('pointerup',this.#onPointerUp);canvas.removeEventListener('pointercancel',this.#onPointerCancel);
+    this.controls.removeEventListener('end',this.#wake);
     this.controls.removeEventListener('change',this.#onControlsChange);this.controls.dispose();
-    this.#clear(this.#root);this.#clear(this.#dynamic);this.#clear(this.#annotations);this.scene.environment=null;this.#environment.dispose();this.#brush.dispose();this.#labels.dispose();this.renderer.dispose();this.#geometry=undefined;
+    this.#grid.dispose();this.#clear(this.#root);this.#clear(this.#dynamic);this.#clear(this.#mechanics);this.#clear(this.#annotations);this.scene.environment=null;this.#environment.dispose();this.#brush.dispose();this.#finishes.dispose();this.#labels.dispose();this.renderer.dispose();this.#geometry=undefined;
   }
 }

@@ -55,6 +55,67 @@ async function checkLabels(page:Page){
     }).toBe(true);
   }
 }
+test('Macro diagnostics fit the crystal axes and return to rest without mutating geometry',async({page})=>{
+  await page.goto('http://127.0.0.1:4173/');
+  const original=await state(page);
+  const macro=page.locator('#camera-macro'),canvas=page.locator('#viewport canvas');
+  await macro.click();await page.locator('#coordinate-diagnostics').check();
+  const axes=page.locator('.scene-label:not([hidden]) [data-role=crystal]');
+  await expect(axes).toHaveCount(3);
+  const box=(await canvas.boundingBox())!;
+  await page.mouse.move(box.x+box.width*.7,box.y+box.height*.4);
+  await page.mouse.down();await page.mouse.move(box.x+box.width*.75,box.y+box.height*.45,{steps:4});await page.mouse.up();
+  await expect(macro).toHaveAttribute('aria-pressed','false');
+  const draws=()=>canvas.evaluate(c=>Number(c.dataset.draws));
+  const released=await draws();
+  await expect.poll(draws).toBeGreaterThan(released);
+  await expect.poll(async()=>{
+    const n=await draws();
+    await page.evaluate(()=>new Promise<void>(resolve=>{
+      let ticks=0;
+      const next=()=>{if(++ticks===5)resolve();else requestAnimationFrame(next);};
+      requestAnimationFrame(next);
+    }));
+    return (await draws())-n;
+  },{timeout:15000}).toBe(0);
+  expect(await state(page)).toEqual(original);
+});
+
+test('Macro view wakes on sub-millimetre input and leaves the physical snapshot untouched',async({page})=>{
+  await page.goto('http://127.0.0.1:4173/');
+  const macro=page.locator('#camera-macro'),canvas=page.locator('#viewport canvas');
+  await expect(page.locator('#camera-illumination')).toHaveAttribute('aria-pressed','true');
+  const config=(await state(page)).snapshot;
+  config.diffraction.sample_shape.size_mm=[.0001,.0001,.0001];
+  config.diffraction.beam_size_mm=[.0001,.0001];
+  await applyConfig(page,config);
+  const original=await state(page);
+  expect(original.snapshot.diffraction.beam_size_mm).toEqual([.0001,.0001]);
+  await macro.click();await expect(macro).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#isolation')).toContainText('仅样品');
+  const scale=page.locator('.scale i'),initial=(await scale.boundingBox())!.width;
+  await canvas.hover();await page.mouse.wheel(0,-120);
+  await expect(macro).toHaveAttribute('aria-pressed','false');
+  await expect.poll(async()=>Math.abs((await scale.boundingBox())!.width-initial)).toBeGreaterThan(1);
+  await page.locator('#camera-sample').click();await expect(page.locator('#isolation')).toBeEmpty();
+  expect(await state(page)).toEqual(original);
+});
+
+test('Numerical controls remain available without a WebGL context',async({page})=>{
+  await page.addInitScript(()=>{
+    const get=HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext=function(this:HTMLCanvasElement,type:string,...args:unknown[]){
+      return type.startsWith('webgl')?null:Reflect.apply(get,this,[type,...args]);
+    } as typeof get;
+  });
+  await page.goto('http://127.0.0.1:4173/');
+  await expect(page.locator('#viewport')).toContainText('无法初始化 WebGL');
+  await expect(page.locator('#camera-macro')).toBeDisabled();
+  await joint(page,'xy.x',3);
+  await expect(page.locator('#beam-offset')).toContainText('X 3 mm');
+  await expect(page.locator('#key-theta')).toHaveText('3 mm');
+});
+
 test('Active sample uses the axes of its own mounting branch for eccentricity',async({page})=>{
   await page.goto('http://127.0.0.1:4173/');
   const config:SceneConfig=(await state(page)).snapshot;

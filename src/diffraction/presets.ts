@@ -1,10 +1,20 @@
 import { load_scene } from '../core/scene';
-import type { DiffractionSettings, SceneConfig, Vec3 } from '../core/types';
+import type { DiffractionSettings, IntensityModel, SceneConfig, Vec3 } from '../core/types';
 import { clone } from '../core/types';
 import { add, sub, dot, cross, direction, point, inverseRigid, multiply, translation, fromQuat, toQuat, scale, unit } from '../core/math';
 import { defaultDiffraction, detectorPanel, effectiveDiffraction } from './model';
 import { detectorSupport, withDetectorSupport } from '../core/detector-support';
 import { adjustSampleMount } from './sample-mount';
+
+// Display examples for the initial LAB pose, not measured peak widths.
+// Gray limits are fixed across frames. A 536² display cell covers 8×8 raw pixels.
+export const previewPresets={
+  gaussian_3d:{sigma:.02,gray:.11,localGray:.002},
+  uniform_sphere_3d:{diameter:.1,gray:.05,localGray:.0008},
+};
+export function previewIntensity(kind:IntensityModel['kind']):IntensityModel {
+  return {kind,sigma_g_invA:previewPresets.gaussian_3d.sigma,gray_max:previewPresets[kind].gray};
+}
 
 // April 2026 adopted calibration. PONI values are mm / radians here.
 export const APRIL_PONI={distance:1283.9050444983084,p1:209.47423774212873,p2:202.32982511592143,r1:-0.0015173812091801163,r2:-0.0008623972603749447,r3:6.542928647768065e-7};
@@ -36,8 +46,8 @@ function defaultPreset(input:SceneConfig,sampleId?:string,detectorId?:string):Sc
   const sample=c.devices.devices.find(d=>d.id===p.sample_id)!;
   sample.crystal!.cell={a:3.59033485,b:3.59033485,c:3.59033485,alpha_deg:90,beta_deg:90,gamma_deg:90};
   c.diffraction=defaultDiffraction(c,p.sample_id,p.detector_id)!;
-  if(input.diffraction?.intensity_model)c.diffraction.intensity_model={kind:input.diffraction.intensity_model.kind,sigma_g_invA:.001};
-  if(c.diffraction.intensity_model?.kind==='uniform_sphere_3d')c.diffraction.spot_diameter_invA=4*Math.sqrt(Math.log(2))*.001;
+  if(input.diffraction?.intensity_model)c.diffraction.intensity_model=previewIntensity(input.diffraction.intensity_model.kind);
+  if(c.diffraction.intensity_model?.kind==='uniform_sphere_3d')c.diffraction.spot_diameter_invA=previewPresets.uniform_sphere_3d.diameter;
   return c;
 }
 export function withDefaultDiffractionParameters(input:SceneConfig,sampleId?:string,detectorId?:string):SceneConfig {

@@ -1,7 +1,7 @@
 import { Vector3, type Camera, type Object3D } from 'three';
 
 export type LabelRole='frame'|'crystal'|'lattice'|'axis'|'point'|'beam'|'target';
-export interface SceneLabel {text:string;parent:Object3D;position:Vector3;role:LabelRole;color:string;priority:number;visible?:boolean;emphasis?:'plain'|'selected';targetPoint?:boolean;caption?:string}
+export interface SceneLabel {text:string;parent:Object3D;position:Vector3;role:LabelRole;color:string;priority:number;visible?:boolean;emphasis?:'plain'|'selected';targetPoint?:boolean;preferSide?:boolean;caption?:string}
 export interface WorldLabelGroup {world:Vector3;entries:SceneLabel[]}
 const isPointAnchor=(entry:SceneLabel)=>entry.role==='frame'||entry.role==='point';
 export function groupSceneLabels(entries:SceneLabel[]):WorldLabelGroup[]{
@@ -28,8 +28,8 @@ export function labelPresentation(entries:SceneLabel[],diagnostics=false){
 interface Box {x:number;y:number;width:number;height:number}
 export interface LabelAnchor {x:number;y:number;width:number;height:number;priority:number;preferSide?:boolean;previousOffset?:{x:number;y:number}}
 export function overlaps(a:Box,b:Box,gap=5){return a.x<b.x+b.width+gap&&a.x+a.width+gap>b.x&&a.y<b.y+b.height+gap&&a.y+a.height+gap>b.y;}
-export function placeLabels(anchors:LabelAnchor[],width:number,height:number):(Box|undefined)[]{
-  const result:(Box|undefined)[]=Array(anchors.length).fill(undefined),placed:Box[]=[];
+export function placeLabels(anchors:LabelAnchor[],width:number,height:number,reserved:Box[]=[]):(Box|undefined)[]{
+  const result:(Box|undefined)[]=Array(anchors.length).fill(undefined),placed:Box[]=[...reserved];
   const order=anchors.map((a,i)=>({a,i})).sort((a,b)=>b.a.priority-a.a.priority||a.i-b.i);
   for(const {a,i}of order){
     if(a.width>width-16||a.height>height-16)continue;
@@ -129,10 +129,17 @@ export class SceneLabels {
       g.element.hidden=!visible;g.line.toggleAttribute('hidden',!visible);g.dot.toggleAttribute('hidden',!visible);
       if(!visible)continue;
       g.width=g.element.offsetWidth;g.height=g.element.offsetHeight;
-      const preferSide=g.entries.length>1||g.entries.some(e=>e.visible!==false&&(e.targetPoint||e.emphasis==='selected'));
+      const preferSide=g.entries.length>1||g.entries.some(e=>e.visible!==false&&(e.targetPoint||e.emphasis==='selected'||e.preferSide));
       active.push({group:g,anchor:{x:(p.x+1)*width/2,y:(1-p.y)*height/2,width:g.width,height:g.height,priority:Math.max(...g.entries.map(e=>e.priority)),preferSide,previousOffset:g.offset}});
     }
-    const boxes=placeLabels(active.map(a=>a.anchor),width,height);
+    // Keep camera aids and their captions readable even in dense diagnostic views.
+    const reserved=[
+      {x:0,y:height-94,width:96,height:94},
+      {x:width-152,y:height-65,width:152,height:65},
+      {x:0,y:0,width:Math.min(width,245),height:39},
+      {x:width-155,y:0,width:155,height:39},
+    ];
+    const boxes=placeLabels(active.map(a=>a.anchor),width,height,reserved);
     let hidden=0;
     active.forEach(({group:g,anchor:a},i)=>{
       const box=boxes[i];g.element.hidden=!box;g.line.toggleAttribute('hidden',!box);g.dot.toggleAttribute('hidden',!box);

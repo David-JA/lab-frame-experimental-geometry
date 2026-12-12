@@ -188,7 +188,7 @@ describe('viewer display integration',()=>{
   beforeEach(()=>{
     host=new ElementStub();
     vi.stubGlobal('document',{createElement:(tag:string)=>tag==='button'?new ButtonStub():new ElementStub(),createElementNS:()=>new ElementStub()});
-    vi.stubGlobal('HTMLButtonElement',ButtonStub);vi.stubGlobal('window',{devicePixelRatio:1});
+    vi.stubGlobal('HTMLButtonElement',ButtonStub);vi.stubGlobal('window',{devicePixelRatio:1,requestAnimationFrame:()=>1,cancelAnimationFrame:()=>{}});
     vi.stubGlobal('ResizeObserver',class {observe(){}disconnect(){}});
   });
   afterEach(()=>{viewer?.dispose();viewer=undefined;vi.unstubAllGlobals();});
@@ -218,7 +218,12 @@ describe('viewer display integration',()=>{
     expect(bounds('xy').max.y-bounds('theta').min.y).toBeCloseTo(120,8);
     geometry.set_joint_value('z_stage.z',200);viewer.update(geometry);
     expect(bounds('z_stage','lower-plate').min.y).toBeCloseTo(1038,8);expect(bounds('z_stage','upper-plate').max.y).toBeCloseTo(1238,8);expect(bounds('theta').min.y).toBeCloseTo(1238,8);
+    const actuator=viewer.scene.getObjectByName('hexapod-actuator') as Mesh;
+    const pose=actuator.matrixWorld.clone();
     geometry.set_platform_pose('hexapod',{translation_mm:[2,3,4],rotation_deg:[0,0,90]});viewer.update(geometry);
+    expect(viewer.scene.getObjectByName('hexapod-actuator')).toBe(actuator);
+    expect(actuator.matrixWorld.equals(pose)).toBe(false);
+    expect(viewer.diagnostics().max_support_endpoint_error_mm).toBeLessThan(1e-8);
     const upper=new Vector3().setFromMatrixPosition(part('hexapod','upper-adapter').matrixWorld);
     expect(upper.x).toBeCloseTo(331,8);expect(upper.y).toBeCloseTo(1362.5,8);expect(upper.z).toBeCloseTo(4,8);
     expect(new Vector3().setFromMatrixPosition(part('hexapod','lower-adapter').matrixWorld).toArray()).toEqual([0,695.5,0]);
@@ -311,6 +316,43 @@ describe('viewer display integration',()=>{
     expect(mesh('other').parent!.name).toBe('S');expect(mesh('other').position.toArray()).toEqual([4,2,3]);
     rendered.center_lab_mm.forEach((value,i)=>expect(value).toBeCloseTo(geometry.get_sample_point('other','center').position[i],8));
     expect(mesh('sample').geometry.boundingBox!.getSize(new Vector3()).z).toBeCloseTo(35,7);
+  });
+  it('coalesces requests, runs damping to rest, wakes on edits and cancels pending paints',()=>{
+    const queue=new Map<number,FrameRequestCallback>();let id=0;
+    window.requestAnimationFrame=fn=>{queue.set(++id,fn);return id;};
+    window.cancelAnimationFrame=key=>{queue.delete(key);};
+    const paint=()=>{const batch=[...queue.values()];queue.clear();batch.forEach(fn=>fn(0));};
+    const scene=load_scene(lab_height_config());
+    viewer=new GeometryViewer(host as unknown as HTMLElement);viewer.update(scene);viewer.resize();
+    expect(queue.size).toBe(1);
+    vi.spyOn(viewer.controls,'update').mockImplementationOnce(()=>{
+      viewer!.controls.dispatchEvent({type:'change'});return true;
+    });
+    paint();expect(queue.size).toBe(1);paint();expect(queue.size).toBe(0);
+    expect(viewer.diagnostics().draw_count).toBe(2);
+    scene.set_joint_value('xy.x',2);viewer.update(scene);paint();
+    expect(viewer.diagnostics().draw_count).toBe(3);
+    viewer.focus_sample();expect(queue.size).toBe(1);viewer.dispose();viewer=undefined;
+    expect(queue.size).toBe(0);
+  });
+  it('isolates the macro view, refits larger specimens and restores the ordinary scope',()=>{
+    const scene=load_scene(lab_height_config());
+    viewer=new GeometryViewer(host as unknown as HTMLElement);viewer.update(scene);
+    const part=(id:string)=>{
+      let result:Mesh|undefined;
+      viewer!.scene.traverse(o=>{if(o instanceof Mesh&&o.userData.deviceId===id&&o.userData.bodyPart==='body')result=o;});
+      return result!;
+    };
+    const height=()=>new Vector3(0,1381.5,0).project(viewer!.camera).y-new Vector3(0,1378.5,0).project(viewer!.camera).y;
+    viewer.focus_illumination();const ordinary=height();
+    expect(part('detector').visible).toBe(false);expect(part('xy').visible).toBe(true);
+    viewer.focus_illumination(true);
+    expect(height()).toBeGreaterThan(3*ordinary);expect(part('xy').visible).toBe(false);
+    expect(part('sample').visible).toBe(true);expect(scene.revision).toBe(0);
+    scene.restore_state(withSampleShape(scene.save_state(),samplePresetShape('large')));viewer.update(scene);
+    expect(new Box3().setFromObject(part('sample')).containsPoint(viewer.camera.position)).toBe(false);
+    viewer.focus_sample();expect(part('detector').visible).toBe(true);expect(part('xy').visible).toBe(true);
+    expect(viewer.camera.near).toBe(1);
   });
   it('shows a gap in the illumination close-up for a purely horizontal beam miss',()=>{
     const geometry=load_scene(lab_height_config());

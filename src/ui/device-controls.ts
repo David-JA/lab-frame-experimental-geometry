@@ -199,7 +199,8 @@ export class DeviceControls {
           const channel=id.split('.').at(-1)!;
           const tableAxis=tableLabels.get(id);
           const stageLabel=tableAxis?tableAxis+' 行程':centimeters?'升降台高度':undefined;
-          const label=(stageLabel??channel)+' / '+unit;
+          const angle=member.type==='theta'?'θ 转角':member.type==='rotary'?'φ 转角':undefined;
+          const label=(stageLabel??angle??channel)+' / '+unit;
           if(member.integrated_into&&id===joints[0])text('p','X/Y 沿 '+mf.parent+' 中配置的方向移动上方滑台与样品，不移动一体台的固定基座。',group,'small');
           const input=number(label,stageLabel?label:id+' / '+unit,()=>scene.save_state().experiment_state.joints[id]/scale,group,value=>scene.set_joint_value(id,value*scale),id);
           if(j.limits){input.min=String(j.limits[0]/scale);input.max=String(j.limits[1]/scale);}

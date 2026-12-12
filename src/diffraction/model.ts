@@ -1,7 +1,7 @@
-import { type Cell, type DiffractionSettings, type SceneConfig, type Vec3, SceneError, clone } from '../core/types';
+import { type Mat4, type Cell, type DiffractionSettings, type SceneConfig, type Vec3, SceneError, clone } from '../core/types';
 import type { Scene } from '../core/scene';
 import { add, sub, scale, dot, cross, norm, unit, point, direction, inverseRigid, lattice, inverseTranspose, mat3Vector } from '../core/math';
-import { integrateReflection, type ReflectionImage, type IntegrationOptions, type Density } from './forward';
+import { integrateReflection, previewStride, type RawRectangle, type ReflectionImage, type IntegrationOptions, type Density } from './forward';
 import { samplePresetShape } from './sample-models';
 
 export const HC_KEV_A = 12.3984198433;
@@ -19,6 +19,9 @@ export function effectiveDiffraction(c:SceneConfig):DiffractionSettings|undefine
 export function validateDiffraction(c: SceneConfig) {
   const p=c.diffraction;if(!p)return;
   const fail=(message:string)=>{throw new SceneError('INVALID_DIFFRACTION','/diffraction',message);};
+  const im=p.intensity_model;
+  if(im?.gray_min!==undefined&&(im.gray_max===undefined||im.gray_min>=im.gray_max))
+    fail('灰度下限需要配合更大的灰度上限使用。');
   const s=c.devices.devices.find(d=>d.id===p.sample_id&&d.crystal),d=c.devices.devices.find(d=>d.id===p.detector_id&&d.detector);
   if(!s||!d)fail('衍射预览需要有效的样品和探测器 ID。');
   if(p.reflection_model==='fcc'&&!isCubic(s!.crystal!.cell))fail('FCC 预览需要立方晶胞；请先改用简单点阵，或设置立方晶格。');
@@ -60,56 +63,98 @@ export function projectRay(panel: Panel, source: Vec3, ray: Vec3) {
   const v=(panel.pixels[1]-1)/2-dot(p,panel.y)/panel.pixel_size_mm[1];
   return {point_lab_mm:hit,u,v,on_panel:u>=-0.5&&u<panel.pixels[0]-0.5&&v>=-0.5&&v<panel.pixels[1]-0.5};
 }
-// Return the segment on the infinite ray p+t*d, clipped by both side walls and end caps.
-export function sampleSegment(p: Vec3, d: Vec3, shape: DiffractionSettings['sample_shape']): [number,number] | undefined {
-  const half=shape.size_mm.map(v=>v/2);let lo=-Infinity,hi=Infinity;
-  const slab=(i:number)=>{
-    if(Math.abs(d[i])<1e-14)return Math.abs(p[i])<=half[i];
-    const a=(-half[i]-p[i])/d[i],b=(half[i]-p[i])/d[i];lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b));return hi>lo;
-  };
-  if(!slab(2))return;
-  if(shape.kind==='box'){if(!slab(0)||!slab(1))return;}
-  else {
-    const a=d[0]**2+d[1]**2,b=2*(p[0]*d[0]+p[1]*d[1]),c=p[0]**2+p[1]**2-half[0]**2;
-    if(a<1e-24){if(c>=0)return;}else{
-      const discriminant=b*b-4*a*c;if(discriminant<=0)return;
-      const root=Math.sqrt(discriminant);lo=Math.max(lo,(-b-root)/(2*a));hi=Math.min(hi,(-b+root)/(2*a));
+// For a parallel beam the direction and half sizes are constant across all rays.
+// Write the interval into caller-owned scratch space to keep the inner loop allocation-free.
+function clipSegment(p: Vec3, d: Vec3, half: Vec3, cylinder: boolean, radial: number, out: [number,number]) {
+  let lo=-Infinity,hi=Infinity;
+  // Clip the end caps first. For a box, also clip both pairs of side walls.
+  for(let i=2;i>=(cylinder?2:0);i--){
+    if(Math.abs(d[i])<1e-14){
+      if(Math.abs(p[i])>half[i])return false;
+      continue;
+    }
+    const a=(-half[i]-p[i])/d[i],b=(half[i]-p[i])/d[i];
+    lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b));
+    if(hi<=lo)return false;
+  }
+  if(cylinder){
+    const b=2*(p[0]*d[0]+p[1]*d[1]),c=p[0]**2+p[1]**2-half[0]**2;
+    if(radial<1e-24){
+      if(c>=0)return false;
+    }else{
+      const discriminant=b*b-4*radial*c;
+      if(discriminant<=0)return false;
+      const root=Math.sqrt(discriminant);
+      lo=Math.max(lo,(-b-root)/(2*radial));hi=Math.min(hi,(-b+root)/(2*radial));
     }
   }
-  return hi>lo&&Number.isFinite(lo)&&Number.isFinite(hi)?[lo,hi]:undefined;
+  if(!(hi>lo&&Number.isFinite(lo)&&Number.isFinite(hi)))return false;
+  out[0]=lo;out[1]=hi;
+  return true;
 }
+
+export function sampleSegment(p: Vec3, d: Vec3, shape: DiffractionSettings['sample_shape']): [number,number] | undefined {
+  const interval:[number,number]=[0,0];
+  return clipSegment(p,d,scale(shape.size_mm,.5),shape.kind==='cylinder',d[0]**2+d[1]**2,interval)?interval:undefined;
+}
+
 export interface Illumination { status:'lit'|'outside'|'unresolved'; volume_mm3:number; centroid_lab_mm?:Vec3; resolution:number }
+
+function prepareIllumination(m:Mat4, center:Vec3, beam:Vec3, p:DiffractionSettings) {
+  const worldCenter=point(m,center),half=scale(p.sample_shape.size_mm,.5);
+  const ext=[0,1].map(i=>[0,1,2].reduce((v,j)=>v+Math.abs(m[4*i+j])*half[j],0));
+  const outside=ext.some((extent,i)=>Math.abs(worldCenter[i]-beam[i])>=extent+p.beam_size_mm[i]/2);
+  const inv=inverseRigid(m),dir=direction(inv,[0,0,1]),radial=dir[0]**2+dir[1]**2;
+  const [width,height]=p.beam_size_mm,cylinder=p.sample_shape.kind==='cylinder',z=beam[2];
+  const zx=inv[2]*z,zy=inv[6]*z,zz=inv[10]*z;
+
+  return (resolution:number):Illumination=>{
+    // Only a disjoint enclosing box proves absence. A missed thin overlap stays unresolved.
+    if(outside)return {status:'outside',volume_mm3:0,resolution:0};
+    const start:Vec3=[0,0,0],interval:[number,number]=[0,0];
+    let length=0,mx=0,my=0,mz=0;
+    for(let i=0;i<resolution;i++){
+      const x=beam[0]+((i+.5)/resolution-.5)*width;
+      const xx=inv[0]*x,xy=inv[4]*x,xz=inv[8]*x;
+      for(let j=0;j<resolution;j++){
+        const y=beam[1]+((j+.5)/resolution-.5)*height;
+        // Preserve point(inv, [x,y,z]) - center evaluation order near tangencies.
+        start[0]=xx+inv[1]*y+zx+inv[3]-center[0];
+        start[1]=xy+inv[5]*y+zy+inv[7]-center[1];
+        start[2]=xz+inv[9]*y+zz+inv[11]-center[2];
+        if(!clipSegment(start,dir,half,cylinder,radial,interval))continue;
+        const l=interval[1]-interval[0];
+        length+=l;mx+=x*l;my+=y*l;mz+=(z+(interval[0]+interval[1])/2)*l;
+      }
+    }
+    if(length===0)return {status:'unresolved',volume_mm3:0,resolution};
+    return {status:'lit',volume_mm3:length*width*height/resolution**2,centroid_lab_mm:scale([mx,my,mz],1/length),resolution};
+  };
+}
+
 export function illumination(scene: Scene, p: DiffractionSettings, resolution=32): Illumination {
   const c=scene.save_state(),sample=c.devices.devices.find(d=>d.id===p.sample_id)!;
-  const m=scene.get_frame_transform('LAB',sample.output_frame).matrix,inv=inverseRigid(m),center=sample.crystal!.center_s_mm;
-  const worldCenter=point(m,center),beam=c.assembly.beam.point_mm,half=p.sample_shape.size_mm.map(v=>v/2);
-  // Oriented enclosing box proves disjointness; otherwise a missed thin overlap stays unresolved.
-  const ext=[0,1].map(i=>[0,1,2].reduce((v,j)=>v+Math.abs(m[4*i+j])*half[j],0));
-  if([0,1].some(i=>Math.abs(worldCenter[i]-beam[i])>=ext[i]+p.beam_size_mm[i]/2))return {status:'outside',volume_mm3:0,resolution:0};
-  const dir=direction(inv,[0,0,1]);let length=0,moment:Vec3=[0,0,0];
-  for(let i=0;i<resolution;i++)for(let j=0;j<resolution;j++){
-    const start:Vec3=[beam[0]+((i+0.5)/resolution-0.5)*p.beam_size_mm[0],beam[1]+((j+0.5)/resolution-0.5)*p.beam_size_mm[1],beam[2]];
-    const interval=sampleSegment(sub(point(inv,start),center),dir,p.sample_shape);if(!interval)continue;
-    const [a,b]=interval,l=b-a;length+=l;moment=add(moment,scale(add(start,[0,0,(a+b)/2]),l));
-  }
-  if(length===0)return {status:'unresolved',volume_mm3:0,resolution};
-  return {status:'lit',volume_mm3:length*p.beam_size_mm[0]*p.beam_size_mm[1]/resolution**2,centroid_lab_mm:scale(moment,1/length),resolution};
+  const m=scene.get_frame_transform('LAB',sample.output_frame).matrix;
+  return prepareIllumination(m,sample.crystal!.center_s_mm,c.assembly.beam.point_mm,p)(resolution);
 }
+
 export interface Spot extends Reflection { u:number;v:number;radius_mm:number }
-export interface Preview { revision:number;illumination:Illumination;spots:Spot[];excited_count:number;panel:Panel;source_normal_distance_mm?:number;direct?:{u:number;v:number;on_panel:boolean};duration_ms:number;images?:ReflectionImage[];integration_status?:'resolved'|'unresolved' }
+export interface Preview { baseStride?:number;revision:number;illumination:Illumination;spots:Spot[];excited_count:number;panel:Panel;source_normal_distance_mm?:number;direct?:{u:number;v:number;on_panel:boolean};duration_ms:number;images?:ReflectionImage[];integration_status?:'resolved'|'unresolved' }
 export class DiffractionModel {
   #candidateKey='';#candidates:ReturnType<typeof enumerateReflections>=[];#lightKey='';#light?:Illumination;
-  compute(scene:Scene,p:DiffractionSettings,options:IntegrationOptions&{hkls?:Vec3[]}={}):Preview {
+  compute(scene:Scene,p:DiffractionSettings,options:IntegrationOptions&{hkls?:Vec3[]}={},preview:boolean|{groupedROI:RawRectangle}=false):Preview {
     const started=performance.now(),c=scene.save_state(),sample=c.devices.devices.find(d=>d.id===p.sample_id)!;
     const key=JSON.stringify([sample.crystal!.cell,p.hkl_limit,p.reflection_model]);
     if(key!==this.#candidateKey){this.#candidates=enumerateReflections(sample.crystal!.cell,p.hkl_limit,p.reflection_model);this.#candidateKey=key;}
-    const lightKey=JSON.stringify([scene.get_frame_transform('LAB',sample.output_frame).matrix,sample.crystal!.center_s_mm,c.assembly.beam,p.beam_size_mm,p.sample_shape]);
+    const sampleTransform=scene.get_frame_transform('LAB',sample.output_frame).matrix;
+    const lightKey=JSON.stringify([sampleTransform,sample.crystal!.center_s_mm,c.assembly.beam,p.beam_size_mm,p.sample_shape]);
     if(lightKey!==this.#lightKey){
-      let light=illumination(scene,p,32);
+      const integrate=prepareIllumination(sampleTransform,sample.crystal!.center_s_mm,c.assembly.beam.point_mm,p);
+      let light=integrate(32);
       if(light.status!=='outside'){
-        const fine=illumination(scene,p,64);
+        const fine=integrate(64);
         const disagreement=light.volume_mm3===0?fine.volume_mm3>0:Math.abs(fine.volume_mm3-light.volume_mm3)/light.volume_mm3>0.005;
-        light=disagreement||fine.status==='unresolved'?illumination(scene,p,128):fine;
+        light=disagreement||fine.status==='unresolved'?integrate(128):fine;
       }
       this.#light=light;this.#lightKey=lightKey;
     }
@@ -123,13 +168,17 @@ export class DiffractionModel {
     // Share interactive effort over potentially excited reflections. This only
     // changes grouping; all HKLs remain in the calculation and retain W.
     const targetPreviewCells=options.targetPreviewCells??Math.min(1024,Math.max(64,Math.floor(remainingEvaluations/(Math.max(1,activeEstimate)*80))));
+    const baseStride=preview===true&&source&&p.intensity_model?.kind==='gaussian_3d'&&panel.pixels.every(n=>n===4288)
+      ?previewStride(panel,source,1/lambda,p.intensity_model.sigma_g_invA!,this.#candidates.map(h=>direction(m,h.g)),Math.min(76000,remainingPixels,Math.floor(remainingEvaluations/26)))
+      :undefined;
+    const settings=baseStride?{...options,adaptiveBinning:false,pixelStride:baseStride}:{...options,targetPreviewCells};
     if(source)for(const candidate of this.#candidates){
       if(options.hkls&&!options.hkls.some(h=>h.every((v,i)=>v===candidate.hkl[i])))continue;
       if(p.intensity_model){
         const im=p.intensity_model,g_lab=direction(m,candidate.g),W=im.weights?.find(w=>w.hkl.every((v,i)=>v===candidate.hkl[i]))?.total_relative_intensity??1;
         const density:Density=im.kind==='gaussian_3d'?{kind:im.kind,sigma_g_invA:im.sigma_g_invA!}:{kind:im.kind,radius_g_invA:p.spot_diameter_invA/2};
-        const image=integrateReflection(panel,source,g_lab,1/lambda,density,W,candidate.hkl,{...options,targetPreviewCells,maxPixels:Math.max(1,remainingPixels),maxEvaluations:Math.max(1,remainingEvaluations)});
-        if((remainingPixels<1||remainingEvaluations<1)&&(image.tile.data.length>remainingPixels||image.evaluations>remainingEvaluations)){image.status='unresolved';image.reason='Frame integration budget reached before this HKL could be completed';}
+        const image=integrateReflection(panel,source,g_lab,1/lambda,density,W,candidate.hkl,settings,
+          {pixels:remainingPixels,evaluations:remainingEvaluations,highOrder:!!baseStride,groupedROI:typeof preview==='object'?preview.groupedROI:undefined});
         images!.push(image);
         remainingPixels-=image.tile.width*image.tile.height;remainingEvaluations-=image.evaluations;
         if(image.status==='unresolved')break;
@@ -146,6 +195,6 @@ export class DiffractionModel {
     }
     spots.sort((a,b)=>b.weight-a.weight||a.hkl.join(',').localeCompare(b.hkl.join(',')));
     const direct=projectRay(panel,c.assembly.beam.point_mm,c.assembly.beam.direction);
-    return {revision:scene.revision,illumination:light,spots,excited_count,panel,source_normal_distance_mm,direct,duration_ms:performance.now()-started,...(images?{images,integration_status:light.status==='unresolved'||images.some(i=>i.status==='unresolved')?'unresolved' as const:'resolved' as const}:{})};
+    return {baseStride,revision:scene.revision,illumination:light,spots,excited_count,panel,source_normal_distance_mm,direct,duration_ms:performance.now()-started,...(images?{images,integration_status:light.status==='unresolved'||images.some(i=>i.status==='unresolved')?'unresolved' as const:'resolved' as const}:{})};
   }
 }

@@ -11,9 +11,9 @@ test('HKL auto labels follow displayed contrast while intensities and the full r
   expect((await result()).integrated_sum).toBe(baseline.integrated_sum);expect((await result()).preview_sum).toBe(baseline.preview_sum);expect(await page.locator('#dp-spots option').count()).toBe(options);
   await page.locator('#dp-spots').selectOption('2,0,0');await expect(labels).toHaveCount(1);await expect(labels).toHaveAttribute('data-hkl','2,0,0');
   await expect(labels).toHaveAttribute('fill','#ff91c5');await expect(page.locator('#dp-detail')).toContainText('原始像素');await expect(page.locator('.diffraction-selection')).toHaveCount(0);
-  await expect(page.locator('#dp-local-box')).toHaveCount(0);await page.locator('#dp-local-toggle').click();await page.locator('#dp-spots').selectOption('2,0,0');
-  await expect(page.locator('#dp-local-box')).toHaveCount(1);await expect(page.locator('#dp-local-box')).toHaveAttribute('stroke','#4ecbff');await expect(page.locator('.diffraction-selection')).toHaveCount(0);
-  await page.locator('#dp-local-toggle').click();await expect(page.locator('#dp-local-box')).toHaveCount(0);await expect(labels).toHaveAttribute('fill','#ff91c5');
+  await page.locator('#dp-lock').click();await expect(page.locator('#dp-region')).toHaveAttribute('data-state','resolved');
+  await expect(page.locator('.dp-region-image')).toHaveCount(1);await expect(page.locator('.diffraction-selection')).toHaveCount(0);
+  await page.locator('#dp-lock').click();await expect(page.locator('.dp-region-image')).toHaveCount(0);await expect(labels).toHaveAttribute('fill','#ff91c5');
   await page.locator('#dp-labels').uncheck();await expect(labels).toHaveCount(0);await page.locator('#dp-labels').check();await expect(labels).toHaveCount(1);
   await page.locator('#dp-spots').selectOption('');await page.locator('#dp-gray-max').fill(String(baseline.gray_max));await page.locator('#dp-gray-max').press('Tab');await expect(labels).toHaveCount(count);
   await page.locator('#dp-display-threshold').fill('1000000');await page.locator('#dp-display-threshold').press('Tab');await expect(labels).toHaveCount(0);expect((await result()).integrated_sum).toBe(baseline.integrated_sum);

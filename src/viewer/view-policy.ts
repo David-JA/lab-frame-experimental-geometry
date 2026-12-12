@@ -2,7 +2,12 @@ import type { Device, SceneConfig, Vec3 } from '../core';
 
 export type DiagnosticPreset='crystal'|'lattice'|'devices'|'all';
 export interface ViewerView {selectedDeviceId?:string|null;diagnostics?:boolean;diagnosticPreset?:DiagnosticPreset}
-export interface ViewerCallbacks {onSelect?:(deviceId:string)=>void;onInspectCoincident?:(position:Vec3)=>void}
+export type CameraPreset='all'|'apparatus'|'sample'|'illumination'|'macro';
+export interface ViewerCallbacks {
+  onSelect?:(deviceId:string)=>void;
+  onInspectCoincident?:(position:Vec3)=>void;
+  onCamera?:(preset:CameraPreset|undefined,scope:CameraPreset,basis:number[],mmPerPixel:number)=>void;
+}
 
 export function viewPolicy(config:SceneConfig,view:ViewerView){
   const devices=config.devices.devices;

@@ -120,9 +120,37 @@ function supportROI(panel:Panel,source:Vec3,axis:Vec3,t:number):[number,number,n
   const us=xs.map(x=>x/panel.pixel_size_mm[0]+(Nu-1)/2),vs=ys.map(y=>(Nv-1)/2-y/panel.pixel_size_mm[1]);
   return [Math.max(0,Math.ceil(Math.min(...us)-.5)),Math.min(Nu-1,Math.floor(Math.max(...us)+.5)),Math.max(0,Math.ceil(Math.min(...vs)-.5)),Math.min(Nv-1,Math.floor(Math.max(...vs)+.5))];
 }
-export function integrateReflection(panel:Panel,source:Vec3,g:Vec3,k:number,d:Density,W=1,hkl:Vec3=[0,0,0],options:IntegrationOptions={}):ReflectionImage {
+/** Geometry-only cost estimate for the interactive Gaussian board. No trial integrals. */
+export function previewStride(panel:Panel,source:Vec3,k:number,sigma:number,reflections:Vec3[],limit:number){
+  const distance=Math.abs(dot(panel.normal,sub(panel.center,source)));
+  const projected=distance*sigma/(k*Math.max(...panel.pixel_size_mm));
+  const stride=2**Math.floor(Math.log2(projected/2));
+  if(stride<8||stride>32||!Number.isFinite(stride))return;
+  let cells=0;
+  for(const g of reflections){
+    const q=add(g,[0,0,k]),c=norm(q);
+    if(Math.abs(c-k)>=8*sigma)continue;
+    if(c===0)return;
+    const cap=Math.min(2,(64*sigma*sigma-(c-k)**2)/(2*k*c));
+    const [u0,u1,v0,v1]=supportROI(panel,source,scale(q,1/c),Math.max(0,cap));
+    if(u1<u0||v1<v0)continue;
+    cells+=(Math.floor(u1/stride)-Math.floor(u0/stride)+1)*(Math.floor(v1/stride)-Math.floor(v0/stride)+1);
+    if(cells>limit)return;
+  }
+  return stride;
+}
+
+interface FrameBudget {pixels:number;evaluations:number;highOrder:boolean;groupedROI?:RawRectangle}
+export function integrateReflection(panel:Panel,source:Vec3,g:Vec3,k:number,d:Density,W=1,hkl:Vec3=[0,0,0],options:IntegrationOptions={},frame?:FrameBudget):ReflectionImage {
   if(options.gaussianQuadrature!==undefined&&!['rings','plane'].includes(options.gaussianQuadrature))throw new Error('Invalid Gaussian quadrature');
   if(options.rawROI){validateRawRectangle(options.rawROI);if(options.adaptiveBinning||(options.pixelStride??1)!==1)throw new Error('Raw ROI requires stride=1 without adaptive binning');}
+  const roi=options.rawROI??frame?.groupedROI;
+  if(frame?.groupedROI){
+    const r=frame.groupedROI;
+    validateRawRectangle(r);
+    if(options.rawROI||options.adaptiveBinning||options.pixelStride!==2||[r.u0,r.v0,r.width,r.height].some(n=>n%2))
+      throw new Error('Grouped preview requires an aligned 2x2 rectangle');
+  }
   if(d.kind!=='gaussian_3d'&&d.kind!=='uniform_sphere_3d')throw new Error('Unknown reciprocal density');
   if([source,g,hkl,panel.center,panel.x,panel.y,panel.normal].some(v=>!Array.isArray(v)||v.length!==3)||!Array.isArray(panel.pixels)||panel.pixels.length!==2||!Array.isArray(panel.pixel_size_mm)||panel.pixel_size_mm.length!==2)throw new Error('Invalid geometry dimensions');
   if([...source,...g,...hkl,...panel.center,...panel.x,...panel.y,...panel.normal].some(v=>!Number.isFinite(v)))throw new Error('Nonfinite geometry');
@@ -140,7 +168,7 @@ export function integrateReflection(panel:Panel,source:Vec3,g:Vec3,k:number,d:De
   const q=add(g,[0,0,k]),c=norm(q),J=sphereIntegral(d,k,c,W),Jscale=options.absoluteScale??sphereIntegral(d,k,k,W);
   if(!Number.isFinite(J)||!Number.isFinite(Jscale)||!Number.isFinite(c))throw new Error('Reciprocal density exceeds numerical range');
   const axis:Vec3=c>0?scale(q,1/c):[0,0,1],b=unit(cross(axis,Math.abs(axis[1])<.8?[0,1,0]:[1,0,0])),e=cross(axis,b);
-  const result:ReflectionImage={hkl:[...hkl],g_lab:[...g],W,density:{...d},tile:{u0:0,v0:0,width:0,height:0,data:new Float64Array()},sphere_integral:J,pixel_sum:0,received_fraction_estimate:J>0?0:null,reference_board_integral:null,reference_retained_fraction:null,error_scale:Jscale,scale_kind:options.absoluteScale===undefined?'on_ewald_reference':'supplied',tail_bound:0,cutoff_sigma:null,estimated_quadrature_error:0,evaluations:0,status:'resolved',raw_roi_pixels:0,sampling_stride:1,integration_scope:options.rawROI?'roi':'board',visited_cells:0,completed_cells:0,plane_evaluations:0,plane_cells:0,fallback_cells:0};
+  const result:ReflectionImage={hkl:[...hkl],g_lab:[...g],W,density:{...d},tile:{u0:0,v0:0,width:0,height:0,data:new Float64Array()},sphere_integral:J,pixel_sum:0,received_fraction_estimate:J>0?0:null,reference_board_integral:null,reference_retained_fraction:null,error_scale:Jscale,scale_kind:options.absoluteScale===undefined?'on_ewald_reference':'supplied',tail_bound:0,cutoff_sigma:null,estimated_quadrature_error:0,evaluations:0,status:'resolved',raw_roi_pixels:0,sampling_stride:1,integration_scope:roi?'roi':'board',visited_cells:0,completed_cells:0,plane_evaluations:0,plane_cells:0,fallback_cells:0};
   if(Math.abs(dot(panel.normal,sub(panel.center,source)))<1e-10){result.status='unresolved';result.reason='Detector plane contains the source';return result;}
   if(J===0)return result;
   // Direction/frame arithmetic has O(epsilon) angular uncertainty. Below this
@@ -159,7 +187,7 @@ export function integrateReflection(panel:Panel,source:Vec3,g:Vec3,k:number,d:De
   }else if(d.kind==='uniform_sphere_3d'&&c>0)tcap=Math.min(2,(d.radius_g_invA**2-(c-k)**2)/(2*k*c));
   if(tcap<=0)return result;
   let [u0,u1,v0,v1]=supportROI(panel,source,axis,tcap);
-  if(options.rawROI){const roi=options.rawROI;u0=Math.max(u0,roi.u0);u1=Math.min(u1,roi.u0+roi.width-1);v0=Math.max(v0,roi.v0);v1=Math.min(v1,roi.v0+roi.height-1);}
+  if(roi){u0=Math.max(u0,roi.u0);u1=Math.min(u1,roi.u0+roi.width-1);v0=Math.max(v0,roi.v0);v1=Math.min(v1,roi.v0+roi.height-1);}
   const rawCount=Math.max(0,u1-u0+1)*Math.max(0,v1-v0+1);result.raw_roi_pixels=rawCount;
   if(rawCount===0)return result;
   // Each preview cell is an integral over a union of physical pixels, not a
@@ -168,16 +196,17 @@ export function integrateReflection(panel:Panel,source:Vec3,g:Vec3,k:number,d:De
   const stride=Math.max(options.pixelStride??1,automatic);result.sampling_stride=stride;
   u0=Math.floor(u0/stride)*stride;v0=Math.floor(v0/stride)*stride;
   const widthPixels=Math.ceil((u1-u0+1)/stride),height=Math.ceil((v1-v0+1)/stride),count=widthPixels*height;
-  if(count>(options.maxPixels??200000)){result.status='unresolved';result.reason=`ROI needs ${count} integration cells (${rawCount} raw pixels); remaining frame budget ${options.maxPixels??200000}`;return result;}
+  const available=frame?.pixels??options.maxPixels??200000;
+  if(count>available){result.status='unresolved';result.reason=`ROI needs ${count} integration cells (${rawCount} raw pixels); remaining frame budget ${available}`;return result;}
   result.tile={u0,v0,width:widthPixels,height,data:new Float64Array(count),...(stride>1?{stride}:{})};
-  const rel=options.relativeTolerance??2e-6,state={evaluations:0,max:options.maxEvaluations??2000000,ok:true};
+  const rel=options.relativeTolerance??2e-6,state={evaluations:0,max:frame?.evaluations??options.maxEvaluations??2000000,ok:true};
   const perPixelAbs=1e-10*Jscale/Math.max(1,count),depth=options.maxDepth??16;
   pixels:for(let j=0;j<height;j++)for(let i=0;i<widthPixels;i++){
     if(!state.ok)break pixels;
     result.visited_cells++;
     const bounds:[number,number,number,number]=[u0+i*stride-.5,Math.min(panel.pixels[0]-.5,u0+(i+1)*stride-.5),v0+j*stride-.5,Math.min(panel.pixels[1]-.5,v0+(j+1)*stride-.5)];
     if(options.gaussianQuadrature==='plane'&&d.kind==='gaussian_3d'&&c>0){
-      const before=state.evaluations,plane=gaussianPlaneCell(panel,source,axis,k*c,d.sigma_g_invA,base,bounds,state,perPixelAbs,rel,Math.min(2,depth));
+      const before=state.evaluations,plane=gaussianPlaneCell(panel,source,axis,k*c,d.sigma_g_invA,base,bounds,state,perPixelAbs,rel,Math.min(2,depth),frame?.highOrder);
       result.plane_evaluations+=state.evaluations-before;
       if(plane){result.tile.data[j*widthPixels+i]=plane.value;result.pixel_sum+=plane.value;result.estimated_quadrature_error+=plane.error;result.plane_cells++;result.completed_cells++;continue;}
       result.fallback_cells++;

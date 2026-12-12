@@ -184,6 +184,29 @@ describe('diffraction numerical contracts DP01–DP06',()=>{
     close(p2.normal,panel.normal,1e-12);close(p2.center,[panel.center[0],panel.center[1],panel.center[2]+100],1e-8);
     expect(detectorNormalDistance(moved,'detector')).toBeCloseTo(1283.9050444983084+100*panel.normal[2],8);
   });
+  // Frozen ca032a0 midpoint results, including either side of the 0.5% refinement threshold.
+  it.each([
+    [0,0,'cylinder',64,3.7309567121022886,0],
+    [.3,7,'cylinder',64,3.3299362716360736,.1451810965837996],
+    [.3,7,'box',64,3.926870295708564,.075],
+    [1.51,0,'cylinder',64,.3112290719504531,.6981897562616065],
+    [1.14,0,'cylinder',128,1.1324349062225056,.5434534524192755],
+  ] as const)('preserves integrated illumination at X=%s, tilt=%s, shape=%s',(x,tilt,kind,resolution,volume,cx)=>{
+    const c=lab_height_config(),p=c.diffraction!;
+    p.sample_shape={kind,size_mm:[1.92,1.92,3]};p.beam_size_mm=[1.6,1.4];
+    const scene=load_scene(c);
+    scene.set_platform_pose('hexapod',{translation_mm:[x,20.5,0],rotation_deg:[tilt,0,0]});
+    const light=new DiffractionModel().compute(scene,p,{hkls:[]}).illumination;
+    expect(light.status).toBe('lit');expect(light.resolution).toBe(resolution);
+    expect(Math.abs(light.volume_mm3-volume)).toBeLessThan(1e-8);
+    close(light.centroid_lab_mm!,[cx,1380,0],1e-8);
+  });
+  it('clips near-parallel rays to both caps and rejects zero-length grazing rays',()=>{
+    const cylinder={kind:'cylinder' as const,size_mm:[2,2,3] as Vec3};
+    expect(sampleSegment([0,0,0],[1e-13,0,1],cylinder)).toEqual([-1.5,1.5]);
+    expect(sampleSegment([0,1,0],[1,0,0],cylinder)).toBeUndefined();
+    expect(sampleSegment([1,1,0],[1,-1,0],{kind:'box',size_mm:[2,2,3]})).toBeUndefined();
+  });
   it('integrates fully illuminated cylinders and boxes and handles tangent/disjoint segments',()=>{
     const c=cylinderFixture(),s=load_scene(c),p=c.diffraction!,lit=illumination(s,p,128);
     expect(lit.status).toBe('lit');expect(lit.volume_mm3/(3*Math.PI)).toBeCloseTo(1,2);close(lit.centroid_lab_mm!,[0,200,0],1e-9);

@@ -60,10 +60,14 @@ describe('reciprocal density to raw pixel integrals',()=>{
   });
   it('roundtrips optional model settings, preserves legacy and rejects bad weights atomically',()=>{
     const c=diffraction_demo_config(),legacy=load_scene(c).save_state();expect(legacy.diffraction).not.toHaveProperty('intensity_model');
-    c.diffraction!.intensity_model={kind:'gaussian_3d',sigma_g_invA:.0004,gray_max:25,display_threshold:.01,weights:[{hkl:[2,0,0],total_relative_intensity:2}]};
+    c.diffraction!.intensity_model={kind:'gaussian_3d',sigma_g_invA:.0004,gray_min:1,gray_max:25,display_threshold:.01,weights:[{hkl:[2,0,0],total_relative_intensity:2}]};
     const scene=load_scene(c),saved=scene.save_state();expect(saved).toEqual(c);expect(compare_states(legacy,saved).diffraction_changed).toBe(true);
     expect(withAprilParameters(c).diffraction!.intensity_model).toEqual(c.diffraction!.intensity_model);
-    expect(withDefaultDiffractionParameters(c).diffraction!.intensity_model).toEqual({kind:'gaussian_3d',sigma_g_invA:.001});
+    expect(withDefaultDiffractionParameters(c).diffraction!.intensity_model).toEqual({kind:'gaussian_3d',sigma_g_invA:.02});
+    for(const bounds of [{gray_min:1},{gray_min:-1,gray_max:1},{gray_min:1,gray_max:1},{gray_min:2,gray_max:1}]){
+      const bad=structuredClone(c);bad.diffraction!.intensity_model={kind:'uniform_sphere_3d',...bounds};
+      expect(()=>scene.restore_state(bad)).toThrow();expect(scene.save_state()).toEqual(saved);
+    }
     for(const im of [{kind:'gaussian_3d',sigma_g_invA:0},{kind:'gaussian_3d'},{kind:'bad'},{kind:'uniform_sphere_3d',weights:[{hkl:[2,0,0],total_relative_intensity:-1}]},{kind:'uniform_sphere_3d',weights:[{hkl:[2,0,0],total_relative_intensity:1},{hkl:[2,0,0],total_relative_intensity:2}]}]){
       const bad=structuredClone(c);bad.diffraction!.intensity_model=im as IntensityModel;
       expect(()=>scene.restore_state(bad)).toThrow();expect(scene.save_state()).toEqual(saved);

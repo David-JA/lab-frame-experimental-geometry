@@ -19,6 +19,119 @@ const transfer=(page:Page)=>page.evaluate(()=>{
   return {...r,pixels:Array.from(r.pixels) as number[],mask:r.mask&&Array.from(r.mask) as number[]};
 });
 
+async function dragLock(page:Page,dx:number,dy:number){
+  const plot=page.locator('#dp-plot');
+  await plot.scrollIntoViewIfNeeded();
+  const b=await plot.boundingBox();if(!b)throw Error('Missing detector plot');
+  const x=Math.round(b.x+b.width*.4),y=Math.round(b.y+b.height*.4);
+  const u=Number(await page.locator('[data-axis="u"]').first().textContent());
+  const v=Number(await page.locator('[data-axis="v"]').first().textContent());
+  await page.mouse.move(x,y);await page.mouse.down();
+  await page.mouse.move(x+dx,y+dy,{steps:5});
+  const u0=u-Math.round(dx*256/(b.width*438/500)),v0=v-Math.round(dy*256/(b.height*438/500));
+  await expect(page.locator('[data-axis="u"]').first()).toHaveText(String(u0));
+  await expect(page.locator('[data-axis="v"]').first()).toHaveText(String(v0));
+  return {u0,v0,width:256,height:256};
+}
+
+test('drag a locked image in either view, commit once on release and roll back a cancelled gesture',async({page})=>{
+  await capture(page);
+  const panel=page.locator('#diffraction-panel'),region=page.locator('#dp-region'),spots=page.locator('#dp-spots');
+  const result=()=>region.evaluate(el=>JSON.parse(el.dataset.result!));
+  await spots.selectOption('2,0,0');await page.locator('#dp-lock').click();
+  await expect(region).toHaveAttribute('data-state','resolved');
+  await spots.selectOption('-2,0,0');
+  for(const expanded of [false,true]){
+    if(expanded){
+      await page.locator('#dp-expand').click();
+      await expect(panel).toHaveAttribute('data-preview-grid','[1072,1072]');
+    }
+    const boardRequests=await panel.getAttribute('data-requests');
+    const count=Number(await region.getAttribute('data-requests'));
+    const target=await dragLock(page,expanded?-43:36,expanded?25:-29);
+    await expect(region).toContainText('松手');
+    await expect(page.locator('.dp-region-image')).toHaveCount(0);
+    await expect(page.locator('#dp-retry')).toBeDisabled();
+    expect(await region.getAttribute('data-result')).toBeNull();
+    await page.waitForTimeout(200);
+    expect(await region.getAttribute('data-requests')).toBe(String(count));
+    await page.mouse.up();
+    await expect(region).toHaveAttribute('data-state','resolved');
+    expect(await result()).toMatchObject({rectangle:target,stride:1,gray:.12/64});
+    expect((await transfer(page)).rectangle).toEqual(target);
+    await expect(page.locator('#dp-lock')).toHaveAttribute('aria-pressed','true');
+    await expect(spots).toHaveValue('-2,0,0');
+    expect(await region.getAttribute('data-requests')).toBe(String(count+1));
+    expect(await panel.getAttribute('data-requests')).toBe(boardRequests);
+  }
+  const before=await result();
+  await page.locator('.diffraction-hit[data-hkl="2,0,0"]').click();
+  await expect(spots).toHaveValue('2,0,0');
+  await page.mouse.wheel(0,-200);
+  await dragLock(page,32,21);
+  await page.keyboard.press('Escape');await page.mouse.up();
+  await expect(page.locator('#dp-large')).toBeHidden();
+  await expect(region).toHaveAttribute('data-state','resolved');
+  expect((await result()).rectangle).toEqual(before.rectangle);
+});
+
+test('motor sampling pauses during a locked drag and only the final pose and released pixels are integrated',async({page})=>{
+  await capture(page);
+  const panel=page.locator('#diffraction-panel'),region=page.locator('#dp-region');
+  await page.locator('#dp-spots').selectOption('2,0,0');await page.locator('#dp-lock').click();
+  await expect(region).toHaveAttribute('data-state','resolved');
+  await page.locator('#expand-devices').click();await page.locator('.device-tree-row[data-device="rotary"]').click();
+  const motor=page.locator('#device-rotary .motion-runner'),toggle=motor.locator('button');
+  await motor.getByRole('combobox').selectOption('rotary.phi');await motor.getByRole('textbox').fill('+1');
+  const revision=()=>page.locator('#readout').evaluate(el=>JSON.parse(el.dataset.state!).revision);
+  // Hold one motion job until the next pose is queued. Count actual dispatches,
+  // since the panel counts requests even if the worker is busy.
+  await page.evaluate(()=>{
+    const post=Worker.prototype.postMessage,w=window as any;
+    w.motionPosts=0;
+    Worker.prototype.postMessage=function(data:any,...args:any[]){
+      const send=()=>Reflect.apply(post,this,[data,...args]);
+      if(data?.detail==='motion'&&++w.motionPosts===1){
+        w.releaseSample=()=>new Promise<void>(resolve=>{
+          this.addEventListener('message',()=>resolve(),{once:true});send();
+        });
+      }else send();
+    };
+  });
+  for(const stopFirst of [false,true]){
+    const count=Number(await region.getAttribute('data-requests'));
+    const previous=Number(await panel.getAttribute('data-requests'));
+    await toggle.click();
+    if(!stopFirst)await expect.poll(async()=>Number(await panel.getAttribute('data-requests'))).toBeGreaterThan(previous+1);
+    else await expect(page.locator('#dp-grid')).toContainText('运动采样');
+    const target=await dragLock(page,28,-19);
+    const frame=await panel.getAttribute('data-revision'),requests=await panel.getAttribute('data-requests'),pose=await revision();
+    if(!stopFirst){
+      await page.evaluate(()=>(window as any).releaseSample());
+      expect(await page.evaluate(()=>(window as any).motionPosts)).toBe(1);
+    }
+    await expect.poll(revision).toBeGreaterThan(pose);
+    await page.waitForTimeout(300);
+    expect(await panel.getAttribute('data-requests')).toBe(requests);
+    expect(await panel.getAttribute('data-revision')).toBe(frame);
+    if(stopFirst){
+      await toggle.evaluate(button=>(button as HTMLButtonElement).click());
+      expect(await region.getAttribute('data-requests')).toBe(String(count));
+      expect(await panel.getAttribute('data-requests')).toBe(requests);
+      await page.mouse.up();
+    }else{
+      await page.mouse.up();
+      await expect.poll(async()=>Number(await panel.getAttribute('data-revision'))).toBeGreaterThan(Number(frame));
+      expect(await region.getAttribute('data-requests')).toBe(String(count));
+      await toggle.click();
+    }
+    await expect(region).toHaveAttribute('data-state','resolved');
+    expect(await region.getAttribute('data-requests')).toBe(String(count+1));
+    expect((await transfer(page)).rectangle).toEqual(target);
+    await expect(panel).toHaveAttribute('data-revision',String(await revision()));
+  }
+});
+
 test('one locked raw region survives sampling, HKL changes, motion and failed board integration',async({page})=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
   await capture(page);
@@ -200,11 +313,14 @@ test('a peak crossing the detector boundary locks at its off-board center, even 
   const r=await region.evaluate(el=>JSON.parse(el.dataset.result!));
   expect(r.rectangle).toMatchObject({u0:1475,v0:811});expect(r.sum).toBeGreaterThan(0);expect(r.masked).toBe(true);
   expect(r.gray).toBeCloseTo(.12/(1600*2001/512**2),10);
+  const moved=await dragLock(page,34,-39);await page.mouse.up();
+  await expect(region).toHaveAttribute('data-state','resolved');
+  expect((await transfer(page)).rectangle).toEqual(moved);
   await page.evaluate(()=>{
     Worker.prototype.postMessage=function(){this.dispatchEvent(new ErrorEvent('error'));};
   });
   await page.locator('#dp-retry').click();await expect(region).toHaveAttribute('data-state','unresolved');
   await expect(page.locator('.dp-region-image')).toHaveCount(0);
   await expect(page.locator('#dp-plot > rect')).toHaveAttribute('fill','url(#dp-outside)');
-  await expect(page.locator('[data-axis="u"]').first()).toHaveText('1475');
+  await expect(page.locator('[data-axis="u"]').first()).toHaveText(String(moved.u0));
 });

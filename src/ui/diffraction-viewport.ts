@@ -12,7 +12,8 @@ export class DiffractionViewport {
   #pixels:[number,number]=[1,1];
   #id='';
   #zoom=1;#x=left;#y=top;#expanded=false;
-  #pan?:{id:number;startX:number;startY:number;x:number;y:number;scale:number;dragged:boolean;hit?:string};
+  #pan?:{id:number;startX:number;startY:number;x:number;y:number;scaleX:number;scaleY:number;
+    lock?:RawRectangle;dragged:boolean;hit?:string};
   #events=new AbortController();
   #dragEnd=false;
   #lastClick?:{time:number;x:number;y:number};
@@ -24,10 +25,12 @@ export class DiffractionViewport {
     this.board.addEventListener('click',this.click,{capture:true,signal});
     this.board.addEventListener('wheel',this.wheel,{passive:false,signal});
     this.board.addEventListener('pointerdown',this.down,{capture:true,signal});
+    // The striped detector exterior belongs to the same draggable window.
+    host.querySelector<SVGRectElement>('#dp-plot > rect')!.addEventListener('pointerdown',this.down,{signal});
     this.board.addEventListener('pointermove',this.move,{signal});
     this.board.addEventListener('pointerup',this.up,{signal});
-    this.board.addEventListener('lostpointercapture',this.cancel,{signal});
-    this.board.addEventListener('pointercancel',this.cancel,{signal});
+    this.board.addEventListener('lostpointercapture',this.cancelDrag,{signal});
+    this.board.addEventListener('pointercancel',this.cancelDrag,{signal});
     this.button('zoom').addEventListener('click',()=>this.zoom(this.#zoom*1.5),{signal});
     this.button('zoom-out').addEventListener('click',()=>this.zoom(this.#zoom/1.5),{signal});
     this.button('fit').addEventListener('click',()=>this.zoom(1),{signal});
@@ -35,10 +38,10 @@ export class DiffractionViewport {
 
   private button(id:string){return this.host.querySelector<HTMLButtonElement>('#dp-'+id)!;}
   setExpanded(value:boolean){
-    this.cancel();this.#expanded=value;
+    this.cancelDrag();this.#expanded=value;
     if(!this.#lock)this.zoom(1);
   }
-  dispose(){this.#events.abort();this.#pan=undefined;}
+  dispose(){this.#events.abort();this.release();}
 
   get lock(){return this.#lock;}
   get dragging(){return !!this.#pan?.dragged;}
@@ -50,8 +53,7 @@ export class DiffractionViewport {
     this.#id=id;this.#pixels=pixels;
   }
   reset(){
-    this.#lock=undefined;this.#pan=undefined;this.#lastClick=undefined;
-    this.board.classList.remove('panning');
+    this.release();this.#lock=undefined;this.#lastClick=undefined;
     this.#zoom=1;this.view(left,top);this.updateMarks();this.controls();
   }
   toggleLock(selected?:{u:number;v:number}){
@@ -64,10 +66,14 @@ export class DiffractionViewport {
     this.lockAt(s?near(s.u,w):(x+.5/zoom)*w-.5,s?near(s.v,h):(y+.5/zoom)*h-.5);
   }
   private lockAt(u:number,v:number){
-    const r=this.#lock=localRectangle(u,v),[w,h]=this.size;
+    this.showLock(localRectangle(u,v));
+    this.updateMarks();this.controls();this.change(false);
+  }
+  private showLock(r:RawRectangle){
+    this.#lock=r;
+    const [w,h]=this.size;
     this.#zoom=w/r.width;
     this.view(left+side*r.u0/w,top+side*r.v0/h);
-    this.updateMarks();this.controls();this.change(false);
   }
   // A single click can redraw every HKL hit target before native dblclick fires.
   // Match completed clicks on the persistent board, never across a drag or zoom.
@@ -104,7 +110,7 @@ export class DiffractionViewport {
     button.textContent=locked?'解除锁定':'锁定 256×256';
     button.setAttribute('aria-pressed',String(locked));
     button.title=locked?'解除固定区域并返回全板':'锁定视野中心，整板时优先锁定选中的反射。也可双击图中任一点';
-    this.host.querySelector('.dp-gesture-hint')!.textContent=locked?'已固定探测器坐标 · 解除锁定后返回全板':
+    this.host.querySelector('.dp-gesture-hint')!.textContent=locked?'拖动图像调整观察区，松手锁定新位置':
       this.#expanded?'滚轮缩放 · 拖动平移 · 双击锁定任意区域':'双击图中任一点，锁定附近 256×256 个原始像素';
     this.host.querySelector('#dp-scale')!.textContent=Math.round(100*this.#zoom)+'%';
     this.button('zoom-out').disabled=this.button('fit').disabled=this.#zoom===1;
@@ -165,12 +171,13 @@ export class DiffractionViewport {
   };
 
   private down=(e:PointerEvent)=>{
+    if(!e.isPrimary||e.button>1||this.#pan)return;
     this.#dragEnd=false;
-    if(!this.#expanded||this.#lock||this.#zoom===1||!e.isPrimary||e.button>1||this.#pan)return;
+    if(!this.#lock&&(!this.#expanded||this.#zoom===1))return;
     const matrix=this.board.getScreenCTM();if(!matrix)return;
     e.preventDefault();e.stopImmediatePropagation();
     this.#pan={id:e.pointerId,startX:e.clientX,startY:e.clientY,x:this.#x,y:this.#y,
-      scale:1/matrix.a,dragged:false,
+      scaleX:1/matrix.a,scaleY:1/matrix.d,lock:this.#lock,dragged:false,
       hit:(e.target as Element).closest<SVGElement>('.diffraction-hit')?.dataset.hkl};
     this.board.setPointerCapture(e.pointerId);
   };
@@ -178,25 +185,38 @@ export class DiffractionViewport {
     const p=this.#pan;if(!p||p.id!==e.pointerId)return;
     const dx=e.clientX-p.startX,dy=e.clientY-p.startY;
     if(!p.dragged&&Math.hypot(dx,dy)<4)return;
-    if(!p.dragged){this.#lastClick=undefined;p.dragged=true;this.change(true);}
-    this.board.classList.add('panning');
-    this.view(p.x-dx*p.scale,p.y-dy*p.scale);
+    if(!p.dragged){
+      this.#lastClick=undefined;p.dragged=true;this.board.classList.add('panning');this.change(true);
+    }
+    if(!p.lock){this.view(p.x-dx*p.scaleX,p.y-dy*p.scaleY);return;}
+    // Snap once from the grab point, independently on each detector axis. A
+    // peak initially centered outside the detector must not jump on first drag.
+    const origin=(start:number,delta:number,n:number)=>clamp(start-Math.round(delta*n/side),
+      Math.min(start,-LOCAL_SIZE/2),Math.max(start,n-1-LOCAL_SIZE/2));
+    const u0=origin(p.lock.u0,dx*p.scaleX,this.size[0]),v0=origin(p.lock.v0,dy*p.scaleY,this.size[1]);
+    if(u0!==this.#lock?.u0||v0!==this.#lock.v0)this.showLock({...p.lock,u0,v0});
   };
   private up=(e:PointerEvent)=>{
     const p=this.#pan;if(!p||p.id!==e.pointerId)return;
-    this.move(e);this.cancel();
-    if(!p.dragged&&e.button===0){
-      if(p.hit)this.choose(p.hit);
-    }
+    this.move(e);this.finish(true);
+    if(!p.dragged&&e.button===0&&p.hit)this.choose(p.hit);
   };
-  private cancel=()=>{
+  cancelDrag=(e?:PointerEvent)=>{
+    if(!e||e.pointerId===this.#pan?.id)this.finish(false);
+  };
+  private release(){
     const p=this.#pan;this.#pan=undefined;
     if(p&&this.board.hasPointerCapture(p.id))this.board.releasePointerCapture(p.id);
     this.board.classList.remove('panning');
+    return p;
+  }
+  private finish(commit:boolean){
+    const p=this.release();
     if(p?.dragged){
+      if(!commit&&p.lock)this.showLock(p.lock);
       // Pointer capture can synthesize a click on release even after a pan.
       this.#lastClick=undefined;this.#dragEnd=true;
       this.change(false);
     }
-  };
+  }
 }

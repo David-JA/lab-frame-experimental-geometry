@@ -41,7 +41,7 @@ export class DiffractionPanel {
   #queue=new PreviewQueue();#raster?:DisplayRaster;#key='';#session=0;#pending=false;
   #expanded=false;#activeScene?:Scene;#sampleInfo='';#requestCount=0;
   #modes=new Map<Mode,{diameter:number;model:IntensityModel;origin:string}>();
-  #view:DiffractionViewport;#region:DetectorRegion;#moving=false;
+  #view:DiffractionViewport;#region:DetectorRegion;#moving=false;#deferredMotion=false;
   #grayTagValue?:number;#grayOrigin='既有配置/初值';
   constructor(private host:HTMLElement,private entry:HTMLButtonElement,private getScene:()=>Scene,private apply:(next:SceneConfig)=>boolean){
     this.#refresh=new PreviewRefresh(()=>this.getScene().revision,()=>this.refresh());
@@ -99,7 +99,11 @@ export class DiffractionPanel {
 <button id="dp-demo">载入理想对中示例（替换当前配置）</button><p class="small">示例采用合成装配与取向，可看到 (200) 反射；不是四月实测姿态。</p></details>
 <p id="dp-caveat" class="small diffraction-caveat">采用均匀光束与受照重心单点发射模型。积分结果为单位曝光的相对信号，不能直接换算为实测计数。</p>`;
     entry.setAttribute('aria-controls',host.id);entry.setAttribute('aria-expanded','false');entry.onclick=()=>this.setOpen(!this.#open);
-    this.#view=new DiffractionViewport(host,key=>this.selectSpot(key),()=>this.#region.changed());
+    this.#view=new DiffractionViewport(host,key=>this.selectSpot(key),dragging=>{
+      if(dragging&&this.#moving&&this.#view.lock)this.invalidateMotionSample();
+      if(!dragging&&this.#deferredMotion&&this.#open)this.#refresh.setOpen(true);
+      else this.#region.changed();
+    });
     this.#region=new DetectorRegion(host,this.#view,this.#queue,()=>this.draw(),formatIntegrationFailure);
     this.el('lock').onclick=()=>this.#view.toggleLock(this.#result?.spots.find(s=>s.hkl.join(',')===this.#selected));
     this.el('expand').onclick=()=>this.expand(!this.#expanded);
@@ -233,7 +237,7 @@ export class DiffractionPanel {
   setOpen(open:boolean){
     this.#open=open;this.host.hidden=!open;this.entry.setAttribute('aria-expanded',String(open));document.querySelector('.workbench')!.classList.toggle('diffraction-open',open);
     if(open)this.#formKey='';
-    else{this.expand(false,false);this.invalidate();}
+    else{this.#view.cancelDrag();this.expand(false,false);this.invalidate();}
     this.#refresh.setOpen(open);
     if(open)this.el('close').focus();else this.entry.focus();
   }
@@ -242,9 +246,15 @@ export class DiffractionPanel {
     this.el<HTMLDetailsElement>('advanced').open=true;
     this.el('shape').focus();
   }
+  private invalidateMotionSample(){
+    // Ignore in-flight samples and keep the current board under the pointer,
+    // even if the motor starts or stops before the next scheduled refresh.
+    this.#session++;this.#queue.cancelWaiting();this.#pending=false;this.#key='';this.host.removeAttribute('aria-busy');
+    this.#deferredMotion=!!this.#view.lock&&this.#view.dragging;
+  }
   update(moving=this.#moving){
     if(this.#moving!==moving){
-      this.#session++;this.#pending=false;this.#key='';
+      this.invalidateMotionSample();
       this.el<HTMLButtonElement>('fit-gray').disabled=moving;
       if(moving&&this.#result)this.el('grid').textContent='运动中 · 等待新采样';
     }
@@ -256,6 +266,8 @@ export class DiffractionPanel {
     this.#refresh.update(moving);
   }
   private refresh(){
+    if(this.#deferredMotion&&this.#view.dragging)return;
+    this.#deferredMotion=false;
     const scene=this.getScene(),c=this.snapshot(),p=c.diffraction;
     this.#activeScene=scene;
     this.skeletonReference(scene,c,p);

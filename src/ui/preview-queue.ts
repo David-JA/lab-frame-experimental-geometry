@@ -47,6 +47,8 @@ export class PreviewQueue {
     if(this.#next&&'region' in this.#next.request)this.#next=undefined;
   }
 
+  cancelWaiting(){this.#next=undefined;}
+
   private fail(){
     const error='预览线程启动或通信失败，请重新打开面板或重算当前区域。';
     const running=this.#running,next=this.#next;

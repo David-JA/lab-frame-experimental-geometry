@@ -178,7 +178,7 @@ input[aria-invalid=true]{border-color:#c54a3b}a{color:var(--accent)}.file{font-s
 #dp-grid{font-size:12px;color:var(--accent);font-variant-numeric:tabular-nums;font-weight:600}
 #dp-large{padding:18px;border:0;border-radius:14px;max-width:96vw;max-height:96dvh;background:white;color:inherit;box-shadow:0 14px 70px #10253255}
 #dp-large::backdrop{background:#0d1926b5}
-#dp-stage-home .dp-zoom-tools,#dp-stage:has(#dp-region:not([hidden])) .dp-gesture-hint{display:none}
+#dp-stage-home .dp-zoom-tools,#dp-stage:has(#dp-region:not([hidden])):has(#dp-lock[aria-pressed=false]) .dp-gesture-hint{display:none}
 #dp-stage:has(#dp-plot-tools[hidden]) .dp-gesture-hint{display:none}
 #dp-region{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:3px 12px;min-height:26px}
 #dp-region strong{background:#dff2f0;color:#09645f;padding:2px 7px;border-radius:4px}
@@ -190,7 +190,7 @@ input[aria-invalid=true]{border-color:#c54a3b}a{color:var(--accent)}.file{font-s
 #dp-stage-home #dp-region{column-gap:7px}
 #dp-stage-home #dp-lock-tools button{padding:5px 7px}
 #dp-large{width:min(94vw,max(650px,94dvh),1224px)}
-#dp-large:has(#dp-lock[aria-pressed=true]) #dp-plot{width:min(100%,max(230px,calc(94dvh - 252px)))}
+#dp-large:has(#dp-lock[aria-pressed=true]) #dp-plot{width:min(100%,max(230px,calc(94dvh - 286px)))}
 #dp-large .dp-plot-tools{margin:0;flex-wrap:wrap}
 #dp-large #dp-grid{margin-right:auto}
 #dp-large #dp-status{font-size:12px;margin:4px 0 0}
@@ -201,9 +201,9 @@ input[aria-invalid=true]{border-color:#c54a3b}a{color:var(--accent)}.file{font-s
 .dp-zoom-tools :is(#dp-zoom,#dp-zoom-out){font-size:18px;padding:3px 6px;line-height:1}
 #dp-scale{min-width:54px;text-align:center;font-size:13px;font-variant-numeric:tabular-nums}
 .dp-gesture-hint{font-size:12px;color:var(--muted);text-align:center;margin:5px 0}
-#dp-large #dp-board{touch-action:none;user-select:none}
-#dp-large #dp-board.magnified{cursor:grab}
-#dp-large #dp-board.panning,#dp-large #dp-board.panning *{cursor:grabbing}
+#dp-large #dp-board,#dp-board.locked,#dp-plot:has(.locked)>rect{touch-action:none;user-select:none}
+#dp-large #dp-board.magnified,#dp-board.locked,#dp-plot:has(.locked)>rect{cursor:grab}
+#dp-board.panning,#dp-board.panning *{cursor:grabbing}
 @media(max-width:620px){#dp-large{padding:10px}#dp-large .dp-plot-tools button{padding:5px 8px}#dp-large #dp-grid{width:100%}.dp-gesture-hint{font-size:11px}}
 .inline-math{display:inline-block;vertical-align:middle;max-width:100%}.inline-math .katex{font-size:1.05em}.diffraction-reference-table .katex{font-size:1em}
 .diffraction-reference-table{width:100%;border-collapse:collapse;font-size:11px;font-variant-numeric:tabular-nums}.diffraction-reference-table th,.diffraction-reference-table td{text-align:left;padding:7px 4px;border-bottom:1px solid var(--line);vertical-align:top}.diffraction-reference-table th{font-weight:600;color:#46535e}

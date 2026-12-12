@@ -75,7 +75,7 @@ export class DetectorRegion {
   }
   motion(){
     this.#moving=true;this.cancel();
-    this.state('moving',this.view.lock?'运动中 · 锁定范围不变，停止后逐像素重算':'');
+    this.state('moving',this.view.lock?(this.view.dragging?'拖动中 · 松手后更新预览':'运动中 · 位置已锁定，停止后逐像素更新'):'');
   }
   sync(config:SceneConfig,waiting:boolean,moving:boolean){
     this.#config=config;this.#blocked=waiting;this.#moving=moving;
@@ -93,14 +93,14 @@ export class DetectorRegion {
     this.#report.textContent=message;
     this.#tools.hidden=!this.view.lock||!this.model;
     this.#fit.disabled=value!=='resolved'||!this.#data?.sum;
-    this.#retry.disabled=this.#moving||this.#blocked||value==='computing';
+    this.#retry.disabled=this.view.dragging||this.#moving||this.#blocked||value==='computing';
     if(this.model)this.#gray.value=String(this.upper);
   }
   private plan(){
     const config=this.#config,p=config?.diffraction;
     if(!config||!p?.intensity_model){this.clear();return;}
     if(this.#moving){this.motion();return;}
-    if(this.view.dragging){this.state('moving','平移中 · 松手后更新');return;}
+    if(this.view.dragging){this.state('moving',this.view.lock?'拖动中 · 松手后锁定新位置':'平移中 · 松手后更新');return;}
     const lock=this.view.lock;
     const region:Region|'limited'|undefined=lock?{rectangle:lock,stride:1}:
       visibleRegion(this.view.size,this.view.position,p.intensity_model.preview_sampling==='raw');

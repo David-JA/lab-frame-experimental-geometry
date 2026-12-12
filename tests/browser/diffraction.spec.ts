@@ -79,7 +79,7 @@ test('Broad-spot usability: adaptive grouping, honest raw mode, matching and one
   const broad=await result();expect(broad.sampling_stride).toBeGreaterThan(1);expect(broad.raw_sum).toBeNull();expect(broad.integrated_sum).toBeGreaterThan(0);expect(broad.preview_sum).toBeCloseTo(broad.integrated_sum,7);
   await expect(page.locator('#dp-status')).toContainText('组内细节未解析');
   await page.locator('#dp-fit-gray').click();const fitted=await result();expect(fitted.gray_max).toBeGreaterThan(0);expect(fitted.integrated_sum).toBe(broad.integrated_sum);
-  await page.locator('#dp-energy').fill('100');await page.locator('#dp-energy').press('Tab');expect((await result()).gray_max).toBe(fitted.gray_max);
+  await page.locator('#dp-energy').fill('100');await page.locator('#dp-energy').press('Tab');await expect(panel).toHaveAttribute('data-integration','resolved');expect((await result()).gray_max).toBe(fitted.gray_max);
   await page.locator('#dp-sampling').selectOption('raw');await expect(panel).toHaveAttribute('data-integration','unresolved');await expect(page.locator('#dp-status')).toContainText('预算');await expect(page.locator('#dp-status')).not.toContainText('Nonfinite');
   const beforeFailedFit=(await result()).gray_max;await page.locator('#dp-fit-gray').click();await expect(page.locator('#dp-status')).toContainText('积分尚未完成');expect((await result()).gray_max).toBe(beforeFailedFit);
   await page.locator('#dp-sampling').selectOption('adaptive');await expect(panel).toHaveAttribute('data-integration','resolved');
@@ -113,9 +113,10 @@ test('Issue 3 A: 3D integrated modes preserve fixed scale, raw totals, configura
   await page.locator('#dp-display-threshold').fill('0');await page.locator('#dp-display-threshold').press('Tab');
   const valid=await snapshot();await page.locator('#dp-sigma').fill('0');await page.locator('#dp-sigma').press('Tab');expect(await snapshot()).toEqual(valid);
   await page.locator('#dp-sigma').fill('0.0004');await page.locator('#dp-sigma').press('Tab');
+  await expect(panel).toHaveAttribute('data-integration','resolved');
   const centred=await snapshot(),centredSum=(await result()).raw_sum,moved=structuredClone(centred);moved.experiment_state.joints['rotary.phi']+=.05;
   const apply=async(c:unknown)=>{await page.locator('#open-config').click();await page.locator('#json-settings').evaluate(el=>(el as HTMLDetailsElement).open=true);await page.locator('#config').fill(JSON.stringify(c));await page.locator('#restore').click();await page.locator('#close-drawer').click();};
-  await apply(moved);expect((await result()).raw_sum).toBeLessThan(centredSum);expect((await result()).gray_max).toBe(25);await apply(centred);
+  await apply(moved);await expect(panel).toHaveAttribute('data-integration','resolved');expect((await result()).raw_sum).toBeLessThan(centredSum);expect((await result()).gray_max).toBe(25);await apply(centred);
   await page.locator('#dp-spots').selectOption('2,0,0');await expect(page.locator('#dp-detail')).toContainText('原始像素和');
   await panel.evaluate(el=>el.scrollTop=0);await page.screenshot({path:'artifacts/issue3-forward/ui-desktop.png'});
   await page.locator('#dp-intensity').selectOption('legacy');expect((await snapshot()).diffraction.intensity_model).toBeUndefined();
@@ -130,7 +131,7 @@ test('Issue 3 A: 3D integrated modes preserve fixed scale, raw totals, configura
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:'artifacts/issue3-forward/ui-mobile.png',fullPage:true});
   await expect(page.locator('#dp-gray-max')).toHaveValue('25');expect(errors).toEqual([]);
   await page.locator('#dp-sigma').fill('1e-110');await page.locator('#dp-sigma').press('Tab');
-  expect(await panel.getAttribute('data-integration')).toBeNull();expect(await panel.getAttribute('data-raw-sum')).toBeNull();expect(await panel.getAttribute('data-preview-sum')).toBeNull();
+  await expect(panel).toHaveAttribute('aria-busy','false');expect(await panel.getAttribute('data-integration')).toBeNull();expect(await panel.getAttribute('data-raw-sum')).toBeNull();expect(await panel.getAttribute('data-preview-sum')).toBeNull();
   await page.locator('#dp-sigma').fill('0.001');await page.locator('#dp-sigma').press('Tab');await expect(panel).toHaveAttribute('data-integration','resolved');
   console.log('3D image compute ms:',await panel.getAttribute('data-compute-ms'));
 });
@@ -486,6 +487,7 @@ test('Sample remount preserves eccentricity and uses actual stage travel at the 
 });
 
 test('Moving preview: samples once per second before pausing, then flushes the final pose',async({page})=>{
+  test.setTimeout(90000); // Synthetic clock advances hundreds of rendered frames on software WebGL.
   await page.clock.install({time:new Date('2026-11-11T00:00:00Z')});await page.clock.pauseAt(new Date('2026-11-11T00:00:01Z'));
   await page.goto('http://127.0.0.1:4173/');await page.locator('#open-diffraction').click();
   await page.locator('.device-tree-row[data-device="rotary"]').click();

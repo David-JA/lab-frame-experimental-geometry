@@ -33,6 +33,7 @@ test('Local raw window: independent of failed global frame, release-only request
   await page.locator('#dp-sigma').fill('.003');await page.locator('#dp-sigma').press('Tab');
   await expect(local).toHaveAttribute('data-state','resolved',{timeout:20000});expect(Number(await page.locator('#dp-local-gray').inputValue())).toBe(gray);
   await page.locator('#dp-sampling').selectOption('adaptive');await expect(local).toHaveAttribute('data-state','resolved',{timeout:20000});
+  await expect(full).toHaveAttribute('data-integration','resolved');
   await page.locator('#dp-plot').scrollIntoViewIfNeeded();
   const box=await page.locator('#dp-plot').boundingBox();if(!box)throw new Error('Missing plot');
   const pos=(x:number,y:number)=>({x:box.x+x/500*box.width,y:box.y+y/500*box.height});
@@ -55,11 +56,13 @@ test('Local raw window: independent of failed global frame, release-only request
   // Restore a visible spot and prove width mode selection and a narrow layout retain real raw data.
   await page.locator('#dp-spots').selectOption('2,0,0');await expect(local).toHaveAttribute('data-state','resolved',{timeout:20000});
   await page.locator('#dp-energy').fill('101');await page.locator('#dp-energy').press('Tab');await page.locator('#dp-energy').fill('100');await page.locator('#dp-energy').press('Tab');
+  await expect(full).toHaveAttribute('data-integration','resolved');
   await expect(local).toHaveAttribute('data-state','resolved',{timeout:20000});expect((await get()).revision).toBe(JSON.parse((await full.getAttribute('data-result'))!).revision);
   await page.locator('#dp-intensity').selectOption('uniform_sphere_3d');await page.locator('#dp-diameter').fill('.01');await page.locator('#dp-diameter').press('Tab');await expect(local).toHaveAttribute('data-state','resolved',{timeout:20000});
   await page.locator('#expand-devices').click();await page.locator('.device-tree-row[data-device="rotary"]').click();
   const motor=page.locator('#device-rotary .motion-runner');await motor.getByRole('combobox').selectOption('rotary.phi');await motor.getByRole('textbox').fill('+1');await motor.locator('button').click();
   await expect(local).toHaveAttribute('data-state','stale');await expect.poll(()=>page.locator('#readout').evaluate(el=>JSON.parse((el as HTMLElement).dataset.state!).snapshot.experiment_state.joints['rotary.phi'])).toBeGreaterThan(2.06);
+  await expect(page.locator('#dp-fit-gray')).toBeDisabled();
   await motor.locator('button').click();await expect(local).toHaveAttribute('data-state','resolved',{timeout:20000});expect((await get()).revision).toBe(JSON.parse((await full.getAttribute('data-result'))!).revision);
   // Capture and inspect a real broad Gaussian in the expanded window, not an empty post-motion frame.
   await page.locator('#dp-demo').click();await page.locator('#dp-intensity').selectOption('gaussian_3d');await page.locator('#dp-sigma').fill('.03');await page.locator('#dp-sigma').press('Tab');await page.locator('#dp-spots').selectOption('2,0,0');

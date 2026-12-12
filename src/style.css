@@ -165,6 +165,23 @@ input[aria-invalid=true]{border-color:#c54a3b}a{color:var(--accent)}.file{font-s
 .diffraction-heading-actions{display:flex;gap:6px;flex-shrink:0}
 #dp-quick{flex-wrap:wrap}#dp-quick button{flex:auto}#dp-quick #dp-width-default{color:var(--accent)}
 .local-diffraction{border:1px solid var(--line);padding:10px;border-radius:5px;margin:12px 0;font-family:"Microsoft YaHei","Noto Sans CJK SC",sans-serif}.local-diffraction canvas{display:block;width:100%;max-width:100%;height:auto;image-rendering:pixelated;background:#000;margin:auto}.local-diffraction canvas.stale{opacity:.45}.local-diffraction p{overflow-wrap:anywhere}.local-diffraction .diffraction-fields{align-items:end}.local-diffraction .diffraction-fields>div{display:flex;gap:6px;flex-wrap:wrap}
+#dp-stage{display:flex;flex-direction:column;min-width:0}
+#dp-stage:has(#dp-plot-tools:not([hidden])) .diffraction-status{order:2;margin-top:4px}
+.dp-plot-tools{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px}
+#dp-grid{font-size:12px;color:var(--accent);font-variant-numeric:tabular-nums;font-weight:600}
+#dp-large{padding:18px;border:0;border-radius:14px;width:min(94vw,1224px);max-width:96vw;max-height:96dvh;background:white;color:inherit;box-shadow:0 14px 70px #10253255}
+#dp-large::backdrop{background:#0d1926b5}
+#dp-stage-home #dp-zoom{display:none}
+#dp-large .dp-plot-tools{margin:0;flex-wrap:wrap}
+#dp-large #dp-grid{margin-right:auto}
+#dp-large #dp-status{font-size:12px;margin:4px 0 0}
+#dp-large:not(.zoomed){width:min(94vw,max(650px,94dvh),1224px)}
+#dp-large .dp-raster{overflow:auto;max-height:calc(94dvh - 130px);overscroll-behavior:contain}
+#dp-large #dp-plot{width:min(100%,max(260px,calc(94dvh - 165px)));max-width:none;margin:0 auto}
+#dp-large.zoomed #dp-plot{width:1224px}
+#dp-large .diffraction-hkl-label{font-size:11px}
+#dp-large .dp-raster{scrollbar-gutter:stable both-edges}
+@media(max-width:520px){#dp-large{padding:10px}#dp-large .dp-plot-tools button{padding:5px 8px}#dp-large #dp-grid{width:100%}}
 #dp-plot:has(#dp-local-box){touch-action:none;cursor:crosshair}
 .inline-math{display:inline-block;vertical-align:middle;max-width:100%}.inline-math .katex{font-size:1.05em}.diffraction-reference-table .katex{font-size:1em}
 .diffraction-reference-table{width:100%;border-collapse:collapse;font-size:11px;font-variant-numeric:tabular-nums}.diffraction-reference-table th,.diffraction-reference-table td{text-align:left;padding:7px 4px;border-bottom:1px solid var(--line);vertical-align:top}.diffraction-reference-table th{font-weight:600;color:#46535e}

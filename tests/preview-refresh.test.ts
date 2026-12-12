@@ -27,6 +27,11 @@ it('flushes the final motion pose immediately and updates manual edits without a
   expect(t.samples[1]).toEqual({time:250,revision:1});t.advance(2000);expect(t.samples.length).toBe(2);
   t.change(false);expect(t.samples[2]).toEqual({time:2250,revision:2});t.refresh.update(false);expect(t.samples.length).toBe(3);
 });
+it('refines the last sampled pose on stop without requiring a further scene edit',()=>{
+  const t=setup();t.refresh.intervalMs=200;t.refresh.setOpen(true);
+  t.change();t.advance(200);t.refresh.update(false);
+  expect(t.samples.slice(1)).toEqual([{time:200,revision:1},{time:200,revision:1}]);
+});
 it('cancels pending work while closed or disposed and samples current state on reopening',()=>{
   const t=setup();t.refresh.setOpen(true);t.change();t.refresh.setOpen(false);t.advance(1500);t.change();expect(t.samples.length).toBe(1);
   t.refresh.setOpen(true);expect(t.samples[1]).toEqual({time:1500,revision:2});t.change();t.refresh.dispose();t.advance(2000);expect(t.samples.length).toBe(2);

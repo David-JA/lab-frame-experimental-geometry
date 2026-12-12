@@ -1,3 +1,4 @@
+import { physicsKey } from './preview-queue';
 import type { Scene } from '../core/scene';
 import type { DiffractionSettings, IntensityModel } from '../core/types';
 import { detectorPanel,DiffractionModel } from '../diffraction/model';
@@ -10,7 +11,7 @@ const NS='http://www.w3.org/2000/svg';
 /** Viewing state only: a raw ROI never mutates Scene or refreshes the full frame. */
 export class LocalDiffraction {
   #model=new DiffractionModel();#open=false;#active=false;#moving=false;#drag?:{pointer:number;before:RawRectangle;du:number;dv:number};
-  #rect=localRectangle(2144,2144);#token=0;#timer?:ReturnType<typeof setTimeout>;#key='';#scene?:Scene;
+  #rect=localRectangle(2144,2144);#token=0;#timer?:ReturnType<typeof setTimeout>;#key='';#scene?:Scene;#lastRevision=-1;
   #state='closed';#mode:IntensityModel['kind']='gaussian_3d';
   #scales=new Map<IntensityModel['kind'],{gray:number;source:'manual'|'fit'}>();
   get #gray(){return this.#scales.get(this.#mode)?.gray??previewPresets[this.#mode].localGray;}
@@ -61,15 +62,22 @@ export class LocalDiffraction {
   private center(c:Context):[number,number]{const p=detectorPanel(c.scene,c.p.detector_id);return [(p.pixels[0]-1)/2,(p.pixels[1]-1)/2];}
   resetScale(mode?:IntensityModel['kind']){
     if(mode)this.#scales.delete(mode);else this.#scales.clear();
+    if(!mode||mode===this.#mode)this.paint();
   }
   update(moving:boolean){
     const stopped=this.#moving&&!moving;this.#moving=moving;const c=this.context();
     this.el<HTMLButtonElement>('toggle').disabled=!c?.p.intensity_model&&!this.#open;
     if(!this.#open||!this.#active)return;
     if(!c?.p.intensity_model){this.cancel();this.state('disabled','请切换三维积分模型；旧圆斑没有原始像素结果。');this.overlay();return;}
-    const key=JSON.stringify([c.scene.revision,c.p]),changed=key!==this.#key||c.scene!==this.#scene;
+    if(!moving&&!stopped&&this.#scene===c.scene&&this.#lastRevision===c.scene.revision&&this.#state==='resolved')return;
+    this.#lastRevision=c.scene.revision;
+    const key=moving?this.#key:physicsKey(c.scene.save_state(),c.p,true),changed=key!==this.#key||c.scene!==this.#scene;
     if(changed||moving){this.cancel();this.#key=key;this.#scene=c.scene;this.state(this.#drag?'dragging':'stale',moving?'样品运动中，旧图已过期；停止后重算。':'参数已变化，旧图已过期。');}
-    if(!moving&&!this.#drag&&(changed||stopped||this.#state==='closed'))this.submit();
+    if(!moving&&!this.#drag&&(changed||stopped||this.#state==='closed'||this.#state==='disabled'))this.submit();
+    else if(!changed&&!moving&&this.#state==='resolved'&&this.host.dataset.result){
+      const result=JSON.parse(this.host.dataset.result);
+      if(result.revision!==c.scene.revision){result.revision=c.scene.revision;this.host.dataset.result=JSON.stringify(result);}
+    }
   }
   locate(u:number,v:number){if(!this.#open||!this.#active)return;this.#rect=localRectangle(u,v);this.overlay();this.submit();}
   private point(e:PointerEvent):[number,number]|undefined {
@@ -101,18 +109,18 @@ export class LocalDiffraction {
   private submit(){
     this.cancel();const c=this.context();if(!this.#open||!this.#active||!c?.p.intensity_model)return;
     if(this.#moving||this.#drag){this.state('stale','当前运动或定位尚未结束，旧图已过期。');return;}
-    const token=this.#token,scene=c.scene,revision=scene.revision,p=structuredClone(c.p),rect={...this.#rect};
-    this.#key=JSON.stringify([revision,p]);this.#scene=scene;this.state('computing',`正在计算${LOCAL_SIZE}×${LOCAL_SIZE}原始像素窗口…`);this.overlay();
+    const token=this.#token,scene=c.scene,p=structuredClone(c.p),rect={...this.#rect};
+    this.#key=physicsKey(scene.save_state(),p,true);this.#scene=scene;this.state('computing',`正在计算${LOCAL_SIZE}×${LOCAL_SIZE}原始像素窗口…`);this.overlay();
     this.#timer=setTimeout(()=>{
-      this.#timer=undefined;if(token!==this.#token||this.context()?.scene!==scene||scene.revision!==revision)return;
+      this.#timer=undefined;if(token!==this.#token||this.context()?.scene!==scene)return;
       try{
         const r=this.#model.compute(scene,p,{rawROI:rect,adaptiveBinning:false,pixelStride:1,gaussianQuadrature:'plane'});
-        if(token!==this.#token||this.context()?.scene!==scene||scene.revision!==revision)return;
+        if(token!==this.#token||this.context()?.scene!==scene)return;
         const images=r.images??[],evaluations=images.reduce((s,i)=>s+i.evaluations,0),cells=images.reduce((s,i)=>s+i.tile.data.length,0),involved=images.filter(i=>i.raw_roi_pixels>0),visited=images.reduce((s,i)=>s+i.visited_cells,0),completed=images.reduce((s,i)=>s+i.completed_cells,0);
         const image=rawWindow(images.map(i=>i.tile),r.panel.pixels,rect),sum=image.data.reduce((a,b)=>a+b,0),valid=r.integration_status==='resolved';
         this.#mode=p.intensity_model!.kind;
         this.#image=image;
-        this.host.dataset.result=JSON.stringify({scope:'roi',rectangle:rect,revision,status:r.integration_status,stride:1,algorithm:p.intensity_model?.kind==='gaussian_3d'?'gaussian-plane-with-ring-fallback':'rings',sum:valid?sum:null,partial_sum:valid?null:sum,pixels:Array.from(image.data),mask:Array.from(image.mask),hkls:involved.map(i=>i.hkl),allocated_cells:cells,visited_cells:visited,completed_cells:completed,evaluations,ms:r.duration_ms,gray_max:this.#gray,reflections:involved.map(i=>({hkl:i.hkl,status:i.status,reason:i.reason,pixel_sum:i.pixel_sum,sphere_integral:i.sphere_integral,tail_bound:i.tail_bound,error_scale:i.error_scale,scale_kind:i.scale_kind,estimated_quadrature_error:i.estimated_quadrature_error,visited_cells:i.visited_cells,completed_cells:i.completed_cells,plane_cells:i.plane_cells,fallback_cells:i.fallback_cells,plane_evaluations:i.plane_evaluations,evaluations:i.evaluations}))});
+        this.host.dataset.result=JSON.stringify({scope:'roi',rectangle:rect,revision:scene.revision,status:r.integration_status,stride:1,algorithm:p.intensity_model?.kind==='gaussian_3d'?'gaussian-plane-with-ring-fallback':'rings',sum:valid?sum:null,partial_sum:valid?null:sum,pixels:Array.from(image.data),mask:Array.from(image.mask),hkls:involved.map(i=>i.hkl),allocated_cells:cells,visited_cells:visited,completed_cells:completed,evaluations,ms:r.duration_ms,gray_max:this.#gray,reflections:involved.map(i=>({hkl:i.hkl,status:i.status,reason:i.reason,pixel_sum:i.pixel_sum,sphere_integral:i.sphere_integral,tail_bound:i.tail_bound,error_scale:i.error_scale,scale_kind:i.scale_kind,estimated_quadrature_error:i.estimated_quadrature_error,visited_cells:i.visited_cells,completed_cells:i.completed_cells,plane_cells:i.plane_cells,fallback_cells:i.fallback_cells,plane_evaluations:i.plane_evaluations,evaluations:i.evaluations}))});
         const stats=`${involved.length} 个参与HKL；分配 ${cells} / 已完成 ${completed} 个反射-像素单元，${evaluations} 次求值，${r.duration_ms.toFixed(1)} ms。`;
         this.state(valid?'resolved':'unresolved',valid?`当前结果有效${sum===0?' · 窗口内无信号':''}；窗口积分和 ${sum.toPrecision(7)}。${stats}`:`局部积分未完成，当前图不能作为有效数值结果。${images.find(i=>i.status==='unresolved')?.reason??'照明尚未解析'}；${stats}`);
         this.paint();

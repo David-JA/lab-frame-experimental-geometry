@@ -1,6 +1,6 @@
 # 三维高斯全局预览的精度、速度和交互
 
-2026-12-12 · 第一阶段以 91a3aba 为基线，Sol 与 Gemini 4 Neon High 评审通过，已完成[本地验证](../docs/validation/gaussian-preview/README.md#三维高斯渐进预览)。第二阶段从 0373507 开始，统一衍射图和原始像素观察入口。下文原有局部窗口的界面约定由第二阶段替代，前向模型与误差门继续适用。
+2026-12-12 · 第一阶段以 91a3aba 为基线，Sol 与 Gemini 4 Neon High 评审通过，已完成[本地验证](../docs/validation/gaussian-preview/README.md#三维高斯渐进预览)。第二阶段从 0373507 开始，统一衍射图和原始像素观察入口。两位评审已复核第二阶段的设计、数值与交互，见[第二阶段本地验证](../docs/validation/gaussian-preview/README.md#统一衍射图与锁定区域)。下文原有局部窗口的界面约定由第二阶段替代，前向模型与误差门继续适用。
 
 ## 第二阶段 · 在一张图上从全板看到原始像素
 

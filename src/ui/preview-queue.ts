@@ -43,10 +43,15 @@ export class PreviewQueue {
     }
   }
 
+  cancelWaitingRegion(){
+    if(this.#next&&'region' in this.#next.request)this.#next=undefined;
+  }
+
   private fail(){
-    const last=this.#next??this.#running;
+    const error='预览线程启动或通信失败，请重新打开面板或重算当前区域。';
+    const running=this.#running,next=this.#next;
     this.close();
-    last?.accept({error:'预览线程启动或通信失败，请重新打开面板，或改用逐原始像素模式。'});
+    running?.accept({error});next?.accept({error});
   }
 
   close(){

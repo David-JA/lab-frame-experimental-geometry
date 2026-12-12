@@ -1,20 +1,27 @@
-import type { LocalDiffraction } from './local-diffraction';
+import { LOCAL_SIZE,localRectangle } from '../diffraction/local';
+import type { RawRectangle } from '../diffraction/forward';
 
-const left=42,top=18,side=438,maxZoom=12;
+const left=42,top=18,side=438,maxZoom=20;
 const clamp=(x:number,min:number,max:number)=>Math.max(min,Math.min(max,x));
 
 /** The detector alone has a movable viewBox. Its outer axes stay in plot space. */
 export class DiffractionViewport {
   readonly board:SVGSVGElement;
   readonly axes:SVGGElement;
+  #lock?:RawRectangle;
+  #pixels:[number,number]=[1,1];
+  #id='';
   #zoom=1;#x=left;#y=top;#expanded=false;
   #pan?:{id:number;startX:number;startY:number;x:number;y:number;scale:number;dragged:boolean;hit?:string};
   #events=new AbortController();
+  #dragEnd=false;
+  #lastClick?:{time:number;x:number;y:number};
 
-  constructor(private host:HTMLElement,private choose:(hkl:string)=>void,private local:LocalDiffraction){
+  constructor(private host:HTMLElement,private choose:(hkl:string)=>void,private change:(dragging:boolean)=>void){
     this.board=host.querySelector<SVGSVGElement>('#dp-board')!;
     this.axes=host.querySelector<SVGGElement>('#dp-axes')!;
     const {signal}=this.#events;
+    this.board.addEventListener('click',this.click,{capture:true,signal});
     this.board.addEventListener('wheel',this.wheel,{passive:false,signal});
     this.board.addEventListener('pointerdown',this.down,{capture:true,signal});
     this.board.addEventListener('pointermove',this.move,{signal});
@@ -28,17 +35,77 @@ export class DiffractionViewport {
 
   private button(id:string){return this.host.querySelector<HTMLButtonElement>('#dp-'+id)!;}
   setExpanded(value:boolean){
-    this.cancel();this.local.finishDrag();this.#expanded=value;this.zoom(1);
+    this.cancel();this.#expanded=value;
+    if(!this.#lock)this.zoom(1);
   }
-  dispose(){this.cancel();this.#events.abort();}
+  dispose(){this.#events.abort();this.#pan=undefined;}
+
+  get lock(){return this.#lock;}
+  get dragging(){return !!this.#pan?.dragged;}
+  get position(){return {x:(this.#x-left)/side,y:(this.#y-top)/side,zoom:this.#zoom};}
+  get size(){return this.#pixels;}
+  private get zoomY(){return this.#lock?this.#pixels[1]/this.#lock.height:this.#zoom;}
+  panel(id:string,pixels:[number,number]){
+    if(this.#id!==id||this.#pixels.some((v,i)=>v!==pixels[i]))this.reset();
+    this.#id=id;this.#pixels=pixels;
+  }
+  reset(){
+    this.#lock=undefined;this.#pan=undefined;this.#lastClick=undefined;
+    this.board.classList.remove('panning');
+    this.#zoom=1;this.view(left,top);this.updateMarks();this.controls();
+  }
+  toggleLock(selected?:{u:number;v:number}){
+    if(this.#lock){this.reset();this.change(false);return;}
+    const {x,y,zoom}=this.position,[w,h]=this.size;
+    const s=zoom===1?selected:undefined;
+    // Keep off-panel centers when their lock still intersects the detector.
+    // For a center beyond the whole lock, inspect the corresponding board edge.
+    const near=(a:number,n:number)=>a<1-LOCAL_SIZE/2||a>=n+LOCAL_SIZE/2?clamp(a,0,n-1):a;
+    this.lockAt(s?near(s.u,w):(x+.5/zoom)*w-.5,s?near(s.v,h):(y+.5/zoom)*h-.5);
+  }
+  private lockAt(u:number,v:number){
+    const r=this.#lock=localRectangle(u,v),[w,h]=this.size;
+    this.#zoom=w/r.width;
+    this.view(left+side*r.u0/w,top+side*r.v0/h);
+    this.updateMarks();this.controls();this.change(false);
+  }
+  // A single click can redraw every HKL hit target before native dblclick fires.
+  // Match completed clicks on the persistent board, never across a drag or zoom.
+  private click=(e:MouseEvent)=>{
+    const matrix=this.board.getScreenCTM();
+    if(!matrix||!this.#id||this.#lock||e.button!==0)return;
+    if(this.#dragEnd)return;
+    const last=this.#lastClick;
+    this.#lastClick={time:e.timeStamp,x:e.clientX,y:e.clientY};
+    if(!last||e.timeStamp-last.time>450||Math.hypot(e.clientX-last.x,e.clientY-last.y)>4)return;
+    this.#lastClick=undefined;e.stopImmediatePropagation();
+    const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());
+    this.lockAt((p.x-left)*this.size[0]/side-.5,(p.y-top)*this.size[1]/side-.5);
+  };
 
   private zoom(value:number,u=.5,v=.5){
+    if(this.#lock)return;
+    this.#lastClick=undefined;
     const previous=this.#zoom;
     this.#zoom=clamp(value,1,maxZoom);
     const delta=side*(1/previous-1/this.#zoom);
     this.view(this.#x+delta*u,this.#y+delta*v);
     this.updateMarks();
-    this.board.classList.toggle('magnified',this.#zoom>1);
+    this.controls();
+    if(this.#zoom!==previous)this.change(false);
+  }
+  private controls(){
+    const locked=!!this.#lock;
+    this.board.classList.toggle('locked',locked);
+    this.host.querySelector('#dp-plot > rect')!.setAttribute('fill',locked?'url(#dp-outside)':'#000000');
+    this.board.classList.toggle('magnified',!locked&&this.#zoom>1);
+    this.host.querySelector('.dp-zoom-tools')!.toggleAttribute('hidden',locked);
+    const button=this.button('lock');
+    button.textContent=locked?'解除锁定':'锁定 256×256';
+    button.setAttribute('aria-pressed',String(locked));
+    button.title=locked?'解除固定区域并返回全板':'锁定视野中心，整板时优先锁定选中的反射。也可双击图中任一点';
+    this.host.querySelector('.dp-gesture-hint')!.textContent=locked?'已固定探测器坐标 · 解除锁定后返回全板':
+      this.#expanded?'滚轮缩放 · 拖动平移 · 双击锁定任意区域':'双击图中任一点，锁定附近 256×256 个原始像素';
     this.host.querySelector('#dp-scale')!.textContent=Math.round(100*this.#zoom)+'%';
     this.button('zoom-out').disabled=this.button('fit').disabled=this.#zoom===1;
     this.button('zoom').disabled=this.#zoom===maxZoom;
@@ -46,32 +113,32 @@ export class DiffractionViewport {
 
   private view(x:number,y:number){
     const span=side/this.#zoom;
-    this.#x=clamp(x,left,left+side-span);
-    this.#y=clamp(y,top,top+side-span);
-    this.board.setAttribute('viewBox',[this.#x,this.#y,span,span].join(' '));
+    this.#x=this.#lock?x:clamp(x,left,left+side-span);
+    this.#y=this.#lock?y:clamp(y,top,top+side-span);
+    this.board.setAttribute('viewBox',[this.#x,this.#y,span,side/this.zoomY].join(' '));
     this.updateAnnotations();
   }
   updateAnnotations(){
-    const z=this.#zoom;
+    const z=this.#zoom,zy=this.zoomY;
     // Only label peaks in the viewport. Flip a label near an edge rather
     // than leaving half an index visible after panning.
     for(const label of this.board.querySelectorAll<SVGElement>('[data-label-box]')){
       const [cx,cy,px,py,w,h]=label.dataset.labelBox!.split(' ').map(Number);
-      const u=(cx-this.#x)*z,v=(cy-this.#y)*z;
+      const u=(cx-this.#x)*z,v=(cy-this.#y)*zy;
       const visible=u>=0&&u<=side&&v>=0&&v<=side;
       label.style.display=visible?'':'none';
       if(!visible)continue;
-      const dx=Math.min(36,10*z),dy=Math.min(16,5*z);
+      const dx=Math.min(36,10*z),dy=Math.min(16,5*zy);
       const right=u<dx+w||(px>cx&&u+dx+w<=side);
       const below=v<dy+h||(py>cy&&v+dy+h<=side);
-      const x=cx+(right?dx:-dx-w)/z,y=cy+(below?dy:-dy-h)/z;
-      if(z===1)label.removeAttribute('transform');
-      else label.setAttribute('transform',`translate(${x} ${y}) scale(${1/z}) translate(${-px} ${-py})`);
+      const x=cx+(right?dx:-dx-w)/z,y=cy+(below?dy:-dy-h)/zy;
+      if(z===1&&zy===1)label.removeAttribute('transform');
+      else label.setAttribute('transform',`translate(${x} ${y}) scale(${1/z} ${1/zy}) translate(${-px} ${-py})`);
     }
     // Tick positions describe raw detector edges, independently of the preview grid.
     this.axes.querySelectorAll<SVGTextElement>('[data-axis]').forEach(tick=>{
       const offset=tick.dataset.axis==='u'?this.#x-left:this.#y-top;
-      const fraction=offset/side+Number(tick.dataset.fraction)/this.#zoom;
+      const fraction=offset/side+Number(tick.dataset.fraction)/(tick.dataset.axis==='u'?this.#zoom:this.zoomY);
       tick.textContent=String(Math.round(fraction*Number(tick.dataset.pixels)));
     });
   }
@@ -80,15 +147,15 @@ export class DiffractionViewport {
     // Keep hit targets and the direct-beam cross legible at every zoom.
     for(const mark of this.board.querySelectorAll<SVGElement>('[data-anchor]')){
       const [x,y]=mark.dataset.anchor!.split(' ');
-      if(this.#zoom===1)mark.removeAttribute('transform');
-      else mark.setAttribute('transform',`translate(${x} ${y}) scale(${1/this.#zoom}) translate(${-Number(x)} ${-Number(y)})`);
+      if(this.#zoom===1&&this.zoomY===1)mark.removeAttribute('transform');
+      else mark.setAttribute('transform',`translate(${x} ${y}) scale(${1/this.#zoom} ${1/this.zoomY}) translate(${-Number(x)} ${-Number(y)})`);
     }
   }
 
   private wheel=(e:WheelEvent)=>{
     if(!this.#expanded)return;
     e.preventDefault();
-    if(this.#pan||this.local.dragging)return;
+    if(this.#pan||this.#lock)return;
     const matrix=this.board.getScreenCTM();if(!matrix)return;
     const point=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());
     const span=side/this.#zoom;
@@ -98,10 +165,8 @@ export class DiffractionViewport {
   };
 
   private down=(e:PointerEvent)=>{
-    if(!this.#expanded||this.#zoom===1||!e.isPrimary||e.button>1||this.#pan)return;
-    const box=this.board.querySelector('#dp-local-box')?.getBoundingClientRect();
-    // Left drag within the local rectangle stays with LocalDiffraction.
-    if(e.button===0&&box&&e.clientX>=box.left&&e.clientX<=box.right&&e.clientY>=box.top&&e.clientY<=box.bottom)return;
+    this.#dragEnd=false;
+    if(!this.#expanded||this.#lock||this.#zoom===1||!e.isPrimary||e.button>1||this.#pan)return;
     const matrix=this.board.getScreenCTM();if(!matrix)return;
     e.preventDefault();e.stopImmediatePropagation();
     this.#pan={id:e.pointerId,startX:e.clientX,startY:e.clientY,x:this.#x,y:this.#y,
@@ -113,19 +178,25 @@ export class DiffractionViewport {
     const p=this.#pan;if(!p||p.id!==e.pointerId)return;
     const dx=e.clientX-p.startX,dy=e.clientY-p.startY;
     if(!p.dragged&&Math.hypot(dx,dy)<4)return;
-    p.dragged=true;this.board.classList.add('panning');
+    if(!p.dragged){this.#lastClick=undefined;p.dragged=true;this.change(true);}
+    this.board.classList.add('panning');
     this.view(p.x-dx*p.scale,p.y-dy*p.scale);
   };
   private up=(e:PointerEvent)=>{
     const p=this.#pan;if(!p||p.id!==e.pointerId)return;
     this.move(e);this.cancel();
     if(!p.dragged&&e.button===0){
-      if(p.hit)this.choose(p.hit);else this.local.locateAt(e);
+      if(p.hit)this.choose(p.hit);
     }
   };
   private cancel=()=>{
     const p=this.#pan;this.#pan=undefined;
     if(p&&this.board.hasPointerCapture(p.id))this.board.releasePointerCapture(p.id);
     this.board.classList.remove('panning');
+    if(p?.dragged){
+      // Pointer capture can synthesize a click on release even after a pan.
+      this.#lastClick=undefined;this.#dragEnd=true;
+      this.change(false);
+    }
   };
 }

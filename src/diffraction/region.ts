@@ -59,7 +59,9 @@ export function integrateRegion(model:DiffractionModel,scene:Scene,p:Diffraction
     return {hkl,pixel_sum,tail_bound,error_scale,estimated_quadrature_error,status,peak};
   });
   const total=(key:'evaluations'|'visited_cells'|'completed_cells'|'pixel_sum')=>images.reduce((s,im)=>s+im[key],0);
-  return {...region,pixels,mask:raw?.mask,reflections,status:result.integration_status!,
+  // Region geometry remains usable when the independent board request failed.
+  const geometry=ok?{spots:result.spots,panel:result.panel,direct:result.direct}:undefined;
+  return {...region,geometry,pixels,mask:raw?.mask,reflections,status:result.integration_status!,
     reason:images.find(i=>i.status==='unresolved')?.reason,
     sum:ok?total('pixel_sum'):null,partialSum:ok?null:total('pixel_sum'),
     allocated:images.reduce((s,i)=>s+i.tile.data.length,0),visited:total('visited_cells'),

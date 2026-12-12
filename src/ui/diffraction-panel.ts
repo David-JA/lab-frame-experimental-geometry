@@ -13,11 +13,11 @@ import { physicsKey,PreviewQueue } from './preview-queue';
 import type { Raster } from '../diffraction/progressive';
 import { downsample,previewGrid,type ReflectionImage } from '../diffraction/forward';
 import { DiffractionViewport } from './diffraction-viewport';
-import { LocalDiffraction } from './local-diffraction';
+import { DetectorRegion } from './detector-region';
 import { displayGray,labelVisible,HKL_LABEL_MIN_GRAY } from './diffraction-visibility';
 
 type DisplayPreview=Omit<Preview,'images'>&{images?:Omit<ReflectionImage,'tile'>[]};
-type DisplayRaster=Pick<Raster,'pixels'|'peaks'|'grid'>&Partial<Raster>;
+type DisplayRaster=Pick<Raster,'pixels'|'peaks'|'grid'>&Partial<Raster>&{image?:{gray:number;threshold:number;element:SVGElement}};
 const NS='http://www.w3.org/2000/svg';
 const numberText=(v:number,digits=4)=>Number(v.toFixed(digits)).toString();
 const hklText=(s:Spot)=>'('+s.hkl.join(' ')+')';
@@ -41,7 +41,7 @@ export class DiffractionPanel {
   #queue=new PreviewQueue();#raster?:DisplayRaster;#key='';#session=0;#pending=false;
   #expanded=false;#activeScene?:Scene;#sampleInfo='';#requestCount=0;
   #modes=new Map<Mode,{diameter:number;model?:IntensityModel;origin:string}>();
-  #view:DiffractionViewport;#local:LocalDiffraction;#moving=false;
+  #view:DiffractionViewport;#region:DetectorRegion;#moving=false;
   #grayTagValue?:number;#grayOrigin='既有配置/初值';
   constructor(private host:HTMLElement,private entry:HTMLButtonElement,private getScene:()=>Scene,private apply:(next:SceneConfig)=>boolean){
     this.#refresh=new PreviewRefresh(()=>this.getScene().revision,()=>this.refresh());
@@ -57,17 +57,23 @@ export class DiffractionPanel {
 <div id="dp-stage-home"><section id="dp-stage">
 <div class="dp-plot-tools" id="dp-plot-tools" hidden><span id="dp-grid"></span><div class="dp-zoom-tools" role="group" aria-label="全局图缩放">
 <button id="dp-zoom-out" aria-label="缩小" title="缩小">−</button><output id="dp-scale">100%</output><button id="dp-zoom" aria-label="放大" title="放大">+</button><button id="dp-fit">适应窗口</button>
-</div><button id="dp-expand" aria-expanded="false" aria-controls="dp-plot">展开全局图</button></div>
+</div><button id="dp-lock" aria-pressed="false">锁定 256×256</button><button id="dp-expand" aria-expanded="false" aria-controls="dp-plot">展开全局图</button></div>
 <p id="dp-status" class="diffraction-status" role="status"></p>
 <div class="dp-raster"><svg id="dp-plot" viewBox="0 0 500 500" role="img" aria-label="预测衍射图，raw 左上像素坐标">
+<defs><pattern id="dp-outside" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#4b4b4b"/><path d="M-2 2L2 -2M0 8L8 0M6 10L10 6" stroke="#737373" stroke-width="3"/></pattern></defs>
 <rect x="42" y="18" width="438" height="438" fill="#000000" stroke="#59636c"/>
-<svg id="dp-board" x="42" y="18" width="438" height="438" viewBox="42 18 438 438" overflow="hidden"></svg>
-<g id="dp-axes"></g></svg></div><div class="dp-gesture-hint">滚轮缩放 · 放大后拖动平移 · 拖蓝框定位局部 · 中键可在框内平移</div></section></div>
+<svg id="dp-board" x="42" y="18" width="438" height="438" viewBox="42 18 438 438" preserveAspectRatio="none" overflow="hidden"></svg>
+<g id="dp-axes"></g></svg></div>
+<div class="dp-gesture-hint"></div>
+<output id="dp-region" role="status" hidden></output>
+<div id="dp-lock-tools" hidden>
+<label>每像素灰度上限<input type="number" min="0" step="any" id="dp-lock-gray"></label>
+<button id="dp-lock-fit">适配亮度一次</button><button id="dp-retry">原位重算</button>
+</div></section></div>
 <dialog id="dp-large" aria-label="放大的全局衍射图"></dialog>
 <p class="small diffraction-key"><span class="spot-key">●</span> 预测反射：越亮表示几何响应越强 <span class="direct-key">⊕</span> 直射束位置 · raw 左上原点</p>
 <p class="small">运动中定时采样，停止后更新最终姿态。</p><p id="dp-light-info" class="small"></p>
 <p class="small">自动HKL标签仅显示当前灰度峰值至少 ${HKL_LABEL_MIN_GRAY}/255 的反射；手动选中可保留定位标签，反射列表不筛选。</p>
-<section id="dp-local" aria-label="局部原始像素窗口"></section>
 <p id="dp-intensity-note" class="small"></p>
 <div id="dp-sampling-controls" hidden><label class="parameter">显示阈值 / 相对单位<input id="dp-display-threshold" type="number" min="0" step="any"></label><label class="parameter">预览采样<select id="dp-sampling"><option value="adaptive">自动分组（交互预览）</option><option value="raw">逐原始像素（较慢）</option></select></label><button id="dp-match-width">按当前宽度切换斑形</button><button id="dp-fit-gray">按当前帧适配亮度一次</button><p id="dp-width-note" class="small"></p></div>
 <div class="diffraction-fields"><label>能量 / keV<input id="dp-energy" type="number" min="1" max="500" step="any"></label><div class="diffraction-readout"><span>受照体积重心到平板的<br>垂直距离 / mm</span><output id="dp-normal-distance" aria-label="受照体积重心到平板的垂直距离">—</output></div><label><span>晶格常数 ${math('a','a')} / ${math(String.raw`\text{\AA}`,'Å')}</span><input id="dp-cell-a" type="number" min="0" step="0.0001"></label><label class="check"><input id="dp-labels" type="checkbox">显示 HKL</label></div><p id="dp-lattice-note" class="small"></p>
@@ -92,13 +98,10 @@ export class DiffractionPanel {
 <table class="diffraction-reference-table"><thead><tr><th>带轴 / 反射组</th><th>临界直径<br>${math(String.raw`\text{\AA}^{-1}`,'Å⁻¹')}</th><th>面板内<br>中心数</th></tr></thead><tbody id="dp-skeleton-rows"></tbody></table><p id="dp-skeleton-result" class="small"></p>
 <button id="dp-demo">载入理想对中示例（替换当前配置）</button><p class="small">示例采用合成装配与取向，可看到 (200) 反射；不是四月实测姿态。</p></details>
 <p id="dp-caveat" class="small diffraction-caveat">近似模型：均匀光束、单点发射、有限倒易球局部截面。用途是检查几何变化，不替代标定或实测信号。</p>`;
-    this.#local=new LocalDiffraction(this.el('local'),host.querySelector<SVGSVGElement>('#dp-board')!,()=>{const scene=this.getScene(),p=this.parameters(scene.save_state());return p?{scene,p}:undefined;},()=>{
-      const r=this.#result;
-      if(r?.integration_status!=='resolved'||r.revision!==this.getScene().revision)return;
-      return r.spots.find(s=>s.hkl.join(',')===this.#selected)??r.spots[0];
-    },key=>this.selectSpot(key));
     entry.setAttribute('aria-controls',host.id);entry.setAttribute('aria-expanded','false');entry.onclick=()=>this.setOpen(!this.#open);
-    this.#view=new DiffractionViewport(host,key=>this.selectSpot(key),this.#local);
+    this.#view=new DiffractionViewport(host,key=>this.selectSpot(key),()=>this.#region.changed());
+    this.#region=new DetectorRegion(host,this.#view,this.#queue,()=>this.draw(),formatIntegrationFailure);
+    this.el('lock').onclick=()=>this.#view.toggleLock(this.#result?.spots.find(s=>s.hkl.join(',')===this.#selected));
     this.el('expand').onclick=()=>this.expand(!this.#expanded);
     this.el('large').addEventListener('cancel',e=>{e.preventDefault();this.expand(false);});
     this.el('close').onclick=()=>this.setOpen(false);
@@ -144,7 +147,7 @@ export class DiffractionPanel {
       if(im.kind==='gaussian_3d')im.sigma_g_invA=previewPresets.gaussian_3d.sigma;
       else p.spot_diameter_invA=previewPresets.uniform_sphere_3d.diameter;
       im.gray_max=previewPresets[im.kind].gray;im.display_threshold=0;im.preview_sampling='adaptive';
-      this.#grayOrigin='演示预设';this.#grayTagValue=im.gray_max;this.#local.resetScale(im.kind);
+      this.#grayOrigin='演示预设';this.#grayTagValue=im.gray_max;this.#region.resetScale(im.kind);
     });
     this.el('match-width').onclick=()=>this.settingsEdit(p=>{
       const im=p.intensity_model;if(!im)return;
@@ -221,23 +224,23 @@ export class DiffractionPanel {
     button.focus({preventScroll:true});
     if(refresh)this.refresh();
   }
-  private invalidate(){
+  private invalidate(close=true){
     this.#session++;this.#key='';this.#pending=false;
-    this.#queue.close();this.#raster=undefined;this.#result=undefined;
+    if(close){this.#region.clear();this.#queue.close();}
+    this.#raster=undefined;this.#result=undefined;
     this.el<HTMLButtonElement>('fit-gray').disabled=this.#moving;
     this.host.removeAttribute('aria-busy');
   }
   resetPreviewSession(){
-    this.expand(false,false);this.invalidate();
+    this.expand(false,false);this.invalidate();this.#view.reset();
     this.#selected='';this.#modes.clear();
-    this.#grayTagValue=undefined;this.#grayOrigin='既有配置/初值';this.#local.resetScale();
+    this.#grayTagValue=undefined;this.#grayOrigin='既有配置/初值';this.#region.resetScale();
   }
   setOpen(open:boolean){
     this.#open=open;this.host.hidden=!open;this.entry.setAttribute('aria-expanded',String(open));document.querySelector('.workbench')!.classList.toggle('diffraction-open',open);
     if(open)this.#formKey='';
     else{this.expand(false,false);this.invalidate();}
     this.#refresh.setOpen(open);
-    this.#local.setActive(open);
     if(open)this.el('close').focus();else this.entry.focus();
   }
   openSampleEditor(){
@@ -251,7 +254,8 @@ export class DiffractionPanel {
       this.el<HTMLButtonElement>('fit-gray').disabled=moving;
       if(moving&&this.#result)this.el('grid').textContent='运动中 · 等待新采样';
     }
-    this.#moving=moving;this.#local.update(moving);
+    if(moving&&!this.#moving)this.#region.motion();
+    this.#moving=moving;
     if(this.#open&&this.#activeScene!==this.getScene()){
       this.resetPreviewSession();this.#refresh.setOpen(true);
     }
@@ -264,16 +268,19 @@ export class DiffractionPanel {
     const formKey=JSON.stringify([p,c.devices,c.assembly.frames,c.assembly.beam.point_mm,p&&scene.get_world_transform(p.detector_id).matrix]);
     if(formKey!==this.#formKey){this.refreshFields(c,p);this.#formKey=formKey;}
     const adaptive=p?.intensity_model?.preview_sampling!=='raw';
-    const progressive=p?.intensity_model?.kind==='gaussian_3d'&&adaptive&&detectorPanel(scene,p.detector_id).pixels.every(n=>n===4288);
-    this.el('plot-tools').hidden=!progressive;
+    const size=p?.intensity_model?detectorPanel(scene,p.detector_id).pixels:undefined;
+    const progressive=p?.intensity_model?.kind==='gaussian_3d'&&adaptive&&size?.every(n=>n===4288);
+    this.el('plot-tools').hidden=!size;
+    this.#view.panel(size?p!.detector_id:'',size??[1,1]);
     this.#refresh.intervalMs=progressive?200:1000;
-    if(!progressive)this.expand(false,false);
+    if(!size)this.expand(false,false);
     if(!p){this.invalidate();this.draw();typesetMath(this.host);this.message('请在高级区选择一个样品和探测器；缺少设备时无法预览。');return;}
-    const detail=this.#moving?'motion':this.#expanded?'expanded':'still';
+    const detail=this.#moving?'motion':this.#expanded&&progressive?'expanded':'still';
     const physics=physicsKey(c,p),key=detail+physics;
     const samePose=!!this.#raster&&(this.#key==='still'+physics||this.#key==='expanded'+physics);
     typesetMath(this.host);
     if(key===this.#key){
+      this.#region.sync(c,this.#pending,this.#moving);
       if(!this.#pending&&this.#result){this.#result.revision=scene.revision;this.draw();}
       return;
     }
@@ -284,13 +291,14 @@ export class DiffractionPanel {
       this.#key=key;
       const session=this.#session,revision=scene.revision;
       this.#pending=true;
+      this.#region.sync(c,true,this.#moving);
       this.host.setAttribute('aria-busy','true');
       this.el<HTMLButtonElement>('fit-gray').disabled=true;
       if(detail!=='motion'||!this.#result){
         if(!samePose){this.#raster=undefined;this.#result=undefined;this.draw();}
         else{delete this.host.dataset.previewGrid;delete this.host.dataset.integration;}
-        this.el('grid').textContent=detail==='expanded'?'正在细化峰区…':'正在计算…';
-        this.message('正在计算三维高斯衍射图…');
+        this.el('grid').textContent=detail==='expanded'?'正在细化全板峰区…':'正在计算全板…';
+        this.message('正在计算全板三维高斯衍射图…');
       }
       this.host.dataset.requests=String(++this.#requestCount);
       this.#queue.request({request:{config:c,detail},accept:reply=>{
@@ -298,14 +306,16 @@ export class DiffractionPanel {
         this.#pending=this.#key!==key;
         this.host.setAttribute('aria-busy',String(this.#pending));
         this.el<HTMLButtonElement>('fit-gray').disabled=this.#pending||this.#moving;
-        if('error' in reply){if(!this.#pending)this.failed(reply.error);return;}
+        if(!this.#pending)this.#region.sync(scene.save_state(),false,this.#moving);
+        if(!('preview' in reply)){if(!this.#pending)this.failed('error' in reply?reply.error:'全板响应无效');return;}
         this.#result=reply.preview;this.#raster=reply.raster;
         this.#result.revision=detail==='motion'?revision:scene.revision;
         this.#sampleInfo=info;this.draw();
       }});
       return;
     }
-    this.invalidate();this.#key=key;
+    this.invalidate(false);this.#key=key;
+    this.#region.sync(c,false,this.#moving);
     try{
       const result=this.#model.compute(scene,p,{adaptiveBinning:adaptive,gaussianQuadrature:adaptive?'plane':'rings'});
       if(result.images){
@@ -348,7 +358,7 @@ export class DiffractionPanel {
       ?`高斯演示 σ_g = ${previewPresets.gaussian_3d.sigma} Å⁻¹。当前单轴剖面 FWHM ≈ ${numberText(2*Math.sqrt(2*Math.log(2))*intensityValues.sigma,7)} Å⁻¹。`
       :`均匀球演示直径 D = ${previewPresets.uniform_sphere_3d.diameter} Å⁻¹。`)+
       '预设便于在初始姿态观察低阶斑点，峰宽未经实测标定。匹配仅近似保持摇摆曲线峰宽。';
-    this.el('intensity-note').textContent=p.intensity_model?'固定姿态、单位曝光的相对信号。自动模式对宽斑合并相邻像素后积分，保留同一个三维模型和总量；会损失组内细节，不是逐原始像素结果。4288² 板的全局标尺和阈值统一按 8×8 原始像素的等效信号解释。展开图按显示格面积换算亮度，积分总量使用原值。局部标尺按每原始像素解释。“适配亮度”仅执行一次，后续帧仍使用同一标尺。':'旧圆斑为几何示意，不是积分强度图。选择三维模型后，强度和落点由同一次 Ewald 球面截取给出。';
+    this.el('intensity-note').textContent=p.intensity_model?'全板按显示格设定灰度和阈值，4288² 板每格等效 8×8 个原始像素。放大后按面积换算亮度。锁定区的灰度上限按单个原始像素设置，手动适配后跨姿态保持。积分和始终使用原值。':'旧圆斑为几何示意，不是积分强度图。选择三维模型后，强度和落点由同一次 Ewald 球面截取给出。';
     this.el('caveat').textContent=p.intensity_model?'理想模型：均匀光束、受照重心单点发射、三维倒易斑的 Ewald 球面与像素边界积分。每帧为固定姿态单位曝光的相对信号，不替代标定、材料强度或实测计数。':'近似模型：均匀光束、单点发射、有限倒易球局部截面。用途是检查几何变化，不替代标定或实测信号。';
     const cell=c.devices.devices.find(d=>d.id===p.sample_id)!.crystal!.cell;
     const values:Record<string,string|number>={energy:p.energy_keV,'cell-a':cell.a,diameter:p.spot_diameter_invA,model:p.reflection_model,shape:p.sample_shape.kind,'size-x':p.sample_shape.size_mm[0],'size-y':p.sample_shape.size_mm[1],'size-z':p.sample_shape.size_mm[2],'beam-x':p.beam_size_mm[0],'beam-y':p.beam_size_mm[1],limit:p.hkl_limit};
@@ -406,57 +416,35 @@ export class DiffractionPanel {
   }
   private shapeFields(){const cylinder=this.el<HTMLSelectElement>('shape').value==='cylinder';this.el('size-y-label').hidden=cylinder;this.el('size-x-label').firstChild!.textContent=cylinder?'直径 / mm':'X 尺寸 / mm';}
   private svg(tag:string,attributes:Record<string,string|number>,text?:string){const el=document.createElementNS(NS,tag);for(const [key,value]of Object.entries(attributes))el.setAttribute(key,String(value));if(text!==undefined)el.textContent=text;return el;}
-  private draw(){
-    const {board:svg,axes}=this.#view,r=this.#result,p=this.parameters(this.getScene().save_state());
-    svg.replaceChildren();axes.replaceChildren();
-    delete this.host.dataset.integration;delete this.host.dataset.rawSum;delete this.host.dataset.previewSum;
-    svg.append(this.svg('rect',{x:42,y:18,width:438,height:438,fill:'transparent'}));
-    const select=this.el<HTMLSelectElement>('spots');select.replaceChildren(new Option('请选择反射',''));
-    this.el('detail').textContent='点击图中斑点或选择反射，查看详情。';this.el('source').textContent='';this.el('light-info').textContent='';this.host.dataset.revision=String(r?.revision??-1);
-    this.host.dataset.result=JSON.stringify({revision:-1,spots:[]});this.host.dataset.spotCount='0';this.host.dataset.illumination='unavailable';
-    this.el('normal-distance').textContent=r?.source_normal_distance_mm!==undefined?numberText(r.source_normal_distance_mm,8):'—';
-    if(!r){
-      delete this.host.dataset.previewGrid;delete this.host.dataset.computeMs;delete this.host.dataset.labels;
-      this.#local.overlay();return;
-    }
-    const raster=this.#raster,grid=raster?.grid??previewGrid(r.panel.pixels),factor=this.grayFactor();this.host.dataset.previewGrid=JSON.stringify(grid);
-    const gray=p?.intensity_model?.gray_max??100;
-    if(gray!==this.#grayTagValue)this.#grayOrigin=p?.intensity_model&&gray===previewPresets[p.intensity_model.kind].gray?'演示标尺':'既有配置/初值';
-    this.host.dataset.grayOrigin=this.#grayOrigin;
-    let rawSum=0,previewSum=0;const samplingStride=Math.max(1,...(r.images??[]).map(i=>i.sampling_stride)),tilePeaks=new Map<string,number>();
-    const imageByHKL=new Map(r.images?.map(i=>[i.hkl.join(','),i]));
-    if(r.images&&raster){
-      const pixels=raster.pixels;
-      r.images.forEach((im,i)=>tilePeaks.set(im.hkl.join(','),raster.peaks[i]*factor));
-      rawSum=r.images.reduce((s,i)=>s+i.pixel_sum,0);previewSum=pixels.reduce((s,v)=>s+v,0);
-      const canvas=document.createElement('canvas');canvas.width=grid[0];canvas.height=grid[1];
-      const context=canvas.getContext('2d')!,data=context.createImageData(...grid),upper=p?.intensity_model?.gray_max??100,threshold=p?.intensity_model?.display_threshold??0;
-      pixels.forEach((v,i)=>{const gray=displayGray(v*factor,upper,threshold);data.data[4*i]=data.data[4*i+1]=data.data[4*i+2]=gray;data.data[4*i+3]=255;});
-      context.putImageData(data,0,0);svg.append(this.svg('image',{x:42,y:18,width:438,height:438,href:canvas.toDataURL(),'image-rendering':'pixelated',class:'diffraction-intensity'}));
-    }
-    this.el('light-info').textContent=this.#sampleInfo;
-    const width=r.panel.pixels[0],height=r.panel.pixels[1],x=(u:number)=>42+(u+0.5)/width*438,y=(v:number)=>18+(v+0.5)/height*438;
+  /** The board can be absent or truncated. Keep valid region geometry selectable without promoting its sums. */
+  private annotate(select:HTMLSelectElement,p:DiffractionSettings|undefined,tilePeaks=new Map<string,number>()){
+    const {board:svg,axes}=this.#view,region=this.#region.geometry,board=this.#result;
+    const geometry=board??region;
+    const [width,height]=geometry?.panel.pixels??this.#view.size,x=(u:number)=>42+(u+0.5)/width*438,y=(v:number)=>18+(v+0.5)/height*438;
     for(const t of [0,.5,1]){
       axes.append(this.svg('text',{'data-axis':'u','data-pixels':width,'data-fraction':t,x:42+t*438,y:478,'text-anchor':t===0?'start':t===1?'end':'middle','font-size':13,fill:'#52616e'}));
       axes.append(this.svg('text',{'data-axis':'v','data-pixels':height,'data-fraction':t,x:35,y:22+t*438,'text-anchor':'end','font-size':13,fill:'#52616e'}));
     }
     axes.append(this.svg('text',{x:260,y:497,'text-anchor':'middle','font-size':13,fill:'#52616e'},'列 u / px →'));
-    if(r.direct?.on_panel){
-      const cx=x(r.direct.u),cy=y(r.direct.v),cross=this.svg('g',{'data-anchor':cx+' '+cy});
+    if(!geometry){this.#view.updateAnnotations();return {labels:0,dimLabels:0};}
+    if(geometry.direct?.on_panel){
+      const cx=x(geometry.direct.u),cy=y(geometry.direct.v),cross=this.svg('g',{'data-anchor':cx+' '+cy});
       cross.append(this.svg('circle',{cx,cy,r:5,fill:'none',stroke:'#929292','stroke-width':1.5}),this.svg('path',{d:`M${cx-8} ${cy}h16 M${cx} ${cy-8}v16`,stroke:'#929292','stroke-width':1}));
       svg.append(cross);
     }
     const labelBoxes:{x:number;y:number;w:number;h:number}[]=[];let labels=0,dimLabels=0;
-    for(const spot of r.spots){
+    const spots=new Map(board?.spots.map(s=>[s.hkl.join(','),s]));
+    for(const spot of region?.spots??[])spots.set(spot.hkl.join(','),spot);
+    for(const spot of spots.values()){
       const key=spot.hkl.join(','),cx=x(spot.u),cy=y(spot.v),selected=key===this.#selected;
       // Minimum visible marker is independent of physical spot support and excitation threshold.
-      const radius=Math.max(3,spot.radius_mm/r.panel.pixel_size_mm[0]/width*438),color=selected?'#ff91c5':'#e1e1e1';
-      if(!r.images)svg.append(this.svg('circle',{cx,cy,r:radius,fill:'#f2f2f2','fill-opacity':spot.weight,class:'diffraction-spot','data-hkl':key}));
-      // Selection is conveyed by the HKL text/details and optional local ROI frame,
-      // without adding a shape over the diffraction intensity.
+      const radius=Math.max(3,spot.radius_mm/geometry.panel.pixel_size_mm[0]/width*438),color=selected?'#ff91c5':'#e1e1e1';
+      if(!p?.intensity_model)svg.append(this.svg('circle',{cx,cy,r:radius,fill:'#f2f2f2','fill-opacity':spot.weight,class:'diffraction-spot','data-hkl':key}));
+      // Selection highlights text only; inspecting an HKL never moves a locked detector region.
       const hit=this.svg('circle',{cx,cy,r:Math.max(9,radius),fill:'transparent',class:'diffraction-hit','data-anchor':cx+' '+cy,'data-hkl':key});hit.addEventListener('click',()=>this.selectSpot(key));svg.append(hit);
       select.add(new Option(hklText(spot),key));
-      const image=imageByHKL.get(key),visible=r.images?labelVisible(image?tilePeaks.get(key)??0:0,gray,p?.intensity_model?.display_threshold??0):Math.round(242*spot.weight)>=HKL_LABEL_MIN_GRAY;
+      const model=p?.intensity_model;
+      const visible=model?this.#region.label(key,labelVisible(tilePeaks.get(key)??0,model.gray_max??100,model.display_threshold??0)):Math.round(242*spot.weight)>=HKL_LABEL_MIN_GRAY;
       if(p?.show_hkl&&!selected&&!visible)dimLabels++;
       if(p?.show_hkl&&(selected||visible)&&labels<24){
         const text=hklText(spot),w=text.length*7.5+8,h=19;
@@ -472,30 +460,68 @@ export class DiffractionPanel {
     }
     this.#view.updateAnnotations();this.#view.updateMarks();
     select.value=this.#selected;if(!select.value)this.#selected='';
-    const selected=r.spots.find(s=>s.hkl.join(',')===this.#selected);
+    const selected=spots.get(this.#selected);
     if(selected){
       this.el('detail').innerHTML=`${math(`(${selected.hkl.join(',')})`,hklText(selected))} · ${math(String.raw`d=${numberText(selected.d_A,5)}\,\text{\AA}`,`d=${numberText(selected.d_A,5)} Å`)} · ${math(String.raw`2\theta=${numberText(selected.two_theta_deg,4)}^\circ`,`2θ=${numberText(selected.two_theta_deg,4)}°`)}<br>原始像素 ${math(`(u,v)=(${numberText(selected.u,2)},${numberText(selected.v,2)})`,`(u, v)=(${numberText(selected.u,2)}, ${numberText(selected.v,2)})`)}<br>偏离衍射条件 ${math(String.raw`${numberText(selected.error_invA,6)}\,\text{\AA}^{-1}`,`${numberText(selected.error_invA,6)} Å⁻¹`)} · 相对几何响应 ${numberText(selected.weight,3)}`;
       typesetMath(this.el('detail'));
-      const image=r.images?.find(i=>i.hkl.every((v,j)=>v===selected.hkl[j]));
-      if(image){const detail=document.createElement('p');detail.textContent=`W=${numberText(image.W,5)} · 全球面积分 ${numberText(image.sphere_integral,6)} · ${image.sampling_stride>1?'分组积分和':'原始像素和'} ${numberText(image.pixel_sum,6)} · 板内接收比例估计 ${image.received_fraction_estimate===null?'—':numberText(image.received_fraction_estimate,6)} · ${image.status==='resolved'?'积分已收敛':formatIntegrationFailure(image.reason)}`;this.el('detail').append(detail);}
+      const image=board?.images?.find(i=>i.hkl.every((v,j)=>v===selected.hkl[j]));
+      if(image){const detail=document.createElement('p');detail.textContent=`全板 · W=${numberText(image.W,5)} · 全球面积分 ${numberText(image.sphere_integral,6)} · ${image.sampling_stride>1?'分组积分和':'原始像素和'} ${numberText(image.pixel_sum,6)} · 板内接收比例估计 ${image.received_fraction_estimate===null?'—':numberText(image.received_fraction_estimate,6)} · ${image.status==='resolved'?'积分已收敛':formatIntegrationFailure(image.reason)}`;this.el('detail').append(detail);}
     }
+    return {labels,dimLabels};
+  }
+  private draw(){
+    const {board:svg,axes}=this.#view,r=this.#result,p=this.parameters(this.getScene().save_state());
+    svg.replaceChildren();axes.replaceChildren();
+    delete this.host.dataset.integration;delete this.host.dataset.rawSum;delete this.host.dataset.previewSum;
+    svg.append(this.svg('rect',{x:42,y:18,width:438,height:438,fill:'#000000'}));
+    const select=this.el<HTMLSelectElement>('spots');select.replaceChildren(new Option('请选择反射',''));
+    this.el('detail').textContent='点击图中斑点或选择反射，查看详情。';this.el('source').textContent='';this.el('light-info').textContent='';this.host.dataset.revision=String(r?.revision??-1);
+    this.host.dataset.result=JSON.stringify({revision:-1,spots:[]});this.host.dataset.spotCount='0';this.host.dataset.illumination='unavailable';
+    this.el('normal-distance').textContent=r?.source_normal_distance_mm!==undefined?numberText(r.source_normal_distance_mm,8):'—';
+    if(!r){
+      delete this.host.dataset.previewGrid;delete this.host.dataset.computeMs;delete this.host.dataset.labels;
+      this.#region.paint();if(p?.intensity_model)this.annotate(select,p);return;
+    }
+    const raster=this.#raster,grid=raster?.grid??previewGrid(r.panel.pixels),factor=this.grayFactor();this.host.dataset.previewGrid=JSON.stringify(grid);
+    const gray=p?.intensity_model?.gray_max??100;
+    if(gray!==this.#grayTagValue)this.#grayOrigin=p?.intensity_model&&gray===previewPresets[p.intensity_model.kind].gray?'演示标尺':'既有配置/初值';
+    this.host.dataset.grayOrigin=this.#grayOrigin;
+    let rawSum=0,previewSum=0;const samplingStride=Math.max(1,...(r.images??[]).map(i=>i.sampling_stride)),tilePeaks=new Map<string,number>();
+    if(r.images&&raster){
+      const pixels=raster.pixels;
+      r.images.forEach((im,i)=>tilePeaks.set(im.hkl.join(','),raster.peaks[i]*factor));
+      rawSum=r.images.reduce((s,i)=>s+i.pixel_sum,0);previewSum=pixels.reduce((s,v)=>s+v,0);
+      const threshold=p?.intensity_model?.display_threshold??0;
+      if(!raster.image||raster.image.gray!==gray||raster.image.threshold!==threshold){
+        const canvas=document.createElement('canvas');canvas.width=grid[0];canvas.height=grid[1];
+        const context=canvas.getContext('2d')!,data=context.createImageData(...grid);
+        pixels.forEach((v,i)=>{const level=displayGray(v*factor,gray,threshold);data.data[4*i]=data.data[4*i+1]=data.data[4*i+2]=level;data.data[4*i+3]=255;});
+        context.putImageData(data,0,0);
+        raster.image={gray,threshold,element:this.svg('image',{x:42,y:18,width:438,height:438,href:canvas.toDataURL(),'image-rendering':'pixelated',class:'diffraction-intensity'})};
+      }
+      svg.append(raster.image.element);
+      if(!raster.detail)this.el('grid').textContent=`全板 ${grid.join(' × ')} · ${r.integration_status==='resolved'?'底图':'未完成'}`;
+    }
+    this.#region.paint();
+    this.el('light-info').textContent=this.#sampleInfo;
+    const {labels,dimLabels}=this.annotate(select,p,tilePeaks);
     const light=r.illumination;this.host.dataset.spotCount=String(r.spots.length);this.host.dataset.illumination=light.status;this.host.dataset.computeMs=String(r.duration_ms);
     this.host.dataset.labels=JSON.stringify({minimum_gray:HKL_LABEL_MIN_GRAY,hidden_by_brightness:dimLabels,drawn:labels});
-    const annotation=p?.show_hkl?`${dimLabels?`；${dimLabels} 个HKL低于标注亮度下限，列表保留`:''}${r.spots.length-dimLabels-labels>0?`；${r.spots.length-dimLabels-labels} 个标签因避让/版面未展开`:''}`:'';
+    const annotation=p?.show_hkl&&!this.#region.geometry?`${dimLabels?`；${dimLabels} 个HKL低于标注亮度下限，列表保留`:''}${r.spots.length-dimLabels-labels>0?`；${r.spots.length-dimLabels-labels} 个标签因避让/版面未展开`:''}`:'';
     this.message(light.status==='outside'?'光束未照到样品。':light.status==='unresolved'?'交叠低于当前采样分辨率，暂不生成信号。':r.spots.length?`面板内 ${r.spots.length} 个预测反射${annotation}`:r.excited_count?'有反射满足衍射条件，但均落在面板外。':'当前姿态下没有反射满足衍射条件。');
     if(r.images&&light.status==='lit'){
       const failures=r.images.filter(i=>i.status==='unresolved');
       const resolution=raster?.refined?`峰区 ${raster.target}×${raster.target} · 其余组内细节未解析。`:'';
       const sampling=resolution||(samplingStride>1?`自动分组，最大 ${samplingStride}×${samplingStride} 原始像素/组；组内细节未解析。`:'逐原始像素。');
-      this.message((failures.length?`${formatIntegrationFailure(failures[0].reason)} 当前仅为未完成预览；可恢复演示预设、缩窄斑宽或减小枚举范围。`:`${sampling} ${samplingStride>1?'分组积分和':'原始像素和'} ${numberText(rawSum,6)}；${grid[0]}×${grid[1]} 预览总和 ${numberText(previewSum,6)}；${r.spots.length} 个入板反射（计算支持内）${annotation}。${r.spots.length===0?'当前姿态无入板信号，可调整旋转角或载入理想对中示例。':''}`)+` 全局标尺：${factor===4?'每 8×8 等效信号':'每显示格积分信号'}，上限 ${Number(gray.toPrecision(6))}（${this.#grayOrigin}）。`,failures.length>0);
+      this.message('全板 · '+(failures.length?`${formatIntegrationFailure(failures[0].reason)} 当前仅为未完成预览；可恢复演示预设、缩窄斑宽或减小枚举范围。`:`${sampling} ${samplingStride>1?'分组积分和':'原始像素和'} ${numberText(rawSum,6)}；${grid[0]}×${grid[1]} 预览总和 ${numberText(previewSum,6)}；${r.spots.length} 个入板反射（计算支持内）${annotation}。${r.spots.length===0?'当前姿态无入板信号，可调整旋转角或载入理想对中示例。':''}`)+` 全局标尺：${factor===4?'每 8×8 等效信号':'每显示格积分信号'}，上限 ${Number(gray.toPrecision(6))}（${this.#grayOrigin}）。`,failures.length>0);
     }
     if(raster?.detail){
       const quality=raster.detail==='motion'?'运动采样':r.integration_status!=='resolved'?'计算未完成':
         raster.limited?'部分细节受限':raster.refined?'峰区已细化':'静止预览';
-      if(this.#expanded&&light.status==='lit'&&r.integration_status==='resolved'&&raster.refined){
-        this.message(`峰区按 ${raster.target}×${raster.target}、其余按 ${samplingStride}×${samplingStride} 原始像素分组。积分总和 ${numberText(previewSum,6)} · ${r.spots.length} 个反射 · 8×8 等效灰度上限 ${numberText(gray,6)}。`);
+      if((this.#expanded||this.#view.lock)&&light.status==='lit'&&r.integration_status==='resolved'&&raster.refined){
+        this.message(`全板峰区按 ${raster.target}×${raster.target}、其余按 ${samplingStride}×${samplingStride} 原始像素分组。积分总和 ${numberText(previewSum,6)} · ${r.spots.length} 个反射 · 8×8 等效灰度上限 ${numberText(gray,6)}。`);
       }
-      this.el('grid').textContent=`${grid[0]} × ${grid[1]} · ${quality}`;
+      this.el('grid').textContent=`全板 ${grid[0]} × ${grid[1]} · ${quality}`;
     }
     this.el('source').textContent=(light.centroid_lab_mm?`发射重心 LAB (${light.centroid_lab_mm.map(v=>numberText(v,4)).join(', ')}) mm；交叠体积约 ${numberText(light.volume_mm3,6)} mm³。`:'')+` 体积积分 ${light.resolution}×${light.resolution}；枚举各指标 −${p?.hkl_limit}…${p?.hkl_limit}。`;
     this.host.dataset.result=JSON.stringify({revision:r.revision,source:light.centroid_lab_mm,source_normal_distance_mm:r.source_normal_distance_mm,spots:r.spots.map(s=>({hkl:s.hkl,u:s.u,v:s.v,weight:s.weight}))});
@@ -505,9 +531,7 @@ export class DiffractionPanel {
       raw_sum:samplingStride===1&&r.integration_status==='resolved'?rawSum:null,integrated_sum:r.integration_status==='resolved'?rawSum:null,
       partial_sum:r.integration_status==='resolved'?null:rawSum,preview_sum:previewSum,gray_max:p?.intensity_model?.gray_max??100,spots:r.spots.map(s=>({hkl:s.hkl,u:s.u,v:s.v})),images:r.images.filter(i=>i.pixel_sum>0||i.status==='unresolved').map(i=>({hkl:i.hkl,pixel_sum:i.pixel_sum,sampling_stride:i.sampling_stride,sphere_integral:i.sphere_integral,tail_bound:i.tail_bound,estimated_quadrature_error:i.estimated_quadrature_error,status:i.status,reason:i.reason}))});}
     else{delete this.host.dataset.integration;delete this.host.dataset.rawSum;delete this.host.dataset.previewSum;}
-    this.#local.overlay();
   }
-  private selectSpot(key:string){this.#selected=key;this.draw();this.locateSelected();}
-  private locateSelected(){const s=this.#result?.spots.find(s=>s.hkl.join(',')===this.#selected);if(s)this.#local.locate(s.u,s.v);}
-  dispose(){this.invalidate();this.#view.dispose();this.#local.dispose();this.#refresh.dispose();}
+  private selectSpot(key:string){this.#selected=key;this.draw();}
+  dispose(){this.invalidate();this.#view.dispose();this.#refresh.dispose();}
 }

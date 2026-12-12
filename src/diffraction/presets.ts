@@ -9,8 +9,8 @@ import { adjustSampleMount } from './sample-mount';
 // Display examples for the initial LAB pose, not measured peak widths.
 // Gray limits are fixed across frames. A 536² display cell covers 8×8 raw pixels.
 export const previewPresets={
-  gaussian_3d:{sigma:.02,gray:.12,localGray:.002},
-  uniform_sphere_3d:{diameter:.1,gray:.05,localGray:.0008},
+  gaussian_3d:{sigma:.02,gray:.12},
+  uniform_sphere_3d:{diameter:.1,gray:.05},
 };
 export function previewIntensity(kind:IntensityModel['kind']):IntensityModel {
   return {kind,sigma_g_invA:previewPresets.gaussian_3d.sigma,gray_max:previewPresets[kind].gray};

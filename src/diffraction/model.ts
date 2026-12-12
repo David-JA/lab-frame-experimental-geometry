@@ -1,7 +1,7 @@
 import { type Mat4, type Cell, type DiffractionSettings, type SceneConfig, type Vec3, SceneError, clone } from '../core/types';
 import type { Scene } from '../core/scene';
 import { add, sub, scale, dot, cross, norm, unit, point, direction, inverseRigid, lattice, inverseTranspose, mat3Vector } from '../core/math';
-import { integrateReflection, previewStride, type ReflectionImage, type IntegrationOptions, type Density } from './forward';
+import { integrateReflection, previewStride, type RawRectangle, type ReflectionImage, type IntegrationOptions, type Density } from './forward';
 import { samplePresetShape } from './sample-models';
 
 export const HC_KEV_A = 12.3984198433;
@@ -139,7 +139,7 @@ export interface Spot extends Reflection { u:number;v:number;radius_mm:number }
 export interface Preview { baseStride?:number;revision:number;illumination:Illumination;spots:Spot[];excited_count:number;panel:Panel;source_normal_distance_mm?:number;direct?:{u:number;v:number;on_panel:boolean};duration_ms:number;images?:ReflectionImage[];integration_status?:'resolved'|'unresolved' }
 export class DiffractionModel {
   #candidateKey='';#candidates:ReturnType<typeof enumerateReflections>=[];#lightKey='';#light?:Illumination;
-  compute(scene:Scene,p:DiffractionSettings,options:IntegrationOptions&{hkls?:Vec3[]}={},progressive=false):Preview {
+  compute(scene:Scene,p:DiffractionSettings,options:IntegrationOptions&{hkls?:Vec3[]}={},preview:boolean|{groupedROI:RawRectangle}=false):Preview {
     const started=performance.now(),c=scene.save_state(),sample=c.devices.devices.find(d=>d.id===p.sample_id)!;
     const key=JSON.stringify([sample.crystal!.cell,p.hkl_limit,p.reflection_model]);
     if(key!==this.#candidateKey){this.#candidates=enumerateReflections(sample.crystal!.cell,p.hkl_limit,p.reflection_model);this.#candidateKey=key;}
@@ -165,7 +165,7 @@ export class DiffractionModel {
     // Share interactive effort over potentially excited reflections. This only
     // changes grouping; all HKLs remain in the calculation and retain W.
     const targetPreviewCells=options.targetPreviewCells??Math.min(1024,Math.max(64,Math.floor(remainingEvaluations/(Math.max(1,activeEstimate)*80))));
-    const baseStride=progressive&&source&&p.intensity_model?.kind==='gaussian_3d'&&panel.pixels.every(n=>n===4288)
+    const baseStride=preview===true&&source&&p.intensity_model?.kind==='gaussian_3d'&&panel.pixels.every(n=>n===4288)
       ?previewStride(panel,source,1/lambda,p.intensity_model.sigma_g_invA!,this.#candidates.map(h=>direction(m,h.g)),Math.min(76000,remainingPixels,Math.floor(remainingEvaluations/26)))
       :undefined;
     const settings=baseStride?{...options,adaptiveBinning:false,pixelStride:baseStride}:{...options,targetPreviewCells};
@@ -175,7 +175,7 @@ export class DiffractionModel {
         const im=p.intensity_model,g_lab=direction(m,candidate.g),W=im.weights?.find(w=>w.hkl.every((v,i)=>v===candidate.hkl[i]))?.total_relative_intensity??1;
         const density:Density=im.kind==='gaussian_3d'?{kind:im.kind,sigma_g_invA:im.sigma_g_invA!}:{kind:im.kind,radius_g_invA:p.spot_diameter_invA/2};
         const image=integrateReflection(panel,source,g_lab,1/lambda,density,W,candidate.hkl,settings,
-          {pixels:remainingPixels,evaluations:remainingEvaluations,highOrder:!!baseStride});
+          {pixels:remainingPixels,evaluations:remainingEvaluations,highOrder:!!baseStride,groupedROI:typeof preview==='object'?preview.groupedROI:undefined});
         images!.push(image);
         remainingPixels-=image.tile.width*image.tile.height;remainingEvaluations-=image.evaluations;
         if(image.status==='unresolved')break;

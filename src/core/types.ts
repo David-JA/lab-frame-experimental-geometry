@@ -27,7 +27,7 @@ export interface SampleState { orientation_quaternion_xyzw: Quat; target_indices
 export interface IntensityModel {
   kind:'gaussian_3d'|'uniform_sphere_3d'; sigma_g_invA?:number;
   weights?:{hkl:Vec3;total_relative_intensity:number}[];
-  gray_max?:number;display_threshold?:number;
+  gray_min?:number;gray_max?:number;display_threshold?:number;
   preview_sampling?:'adaptive'|'raw';
 }
 export interface DiffractionSettings {

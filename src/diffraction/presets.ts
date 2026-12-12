@@ -7,13 +7,13 @@ import { detectorSupport, withDetectorSupport } from '../core/detector-support';
 import { adjustSampleMount } from './sample-mount';
 
 // Display examples for the initial LAB pose, not measured peak widths.
-// Gray limits are fixed across frames. A 536² display cell covers 8×8 raw pixels.
+// No explicit limits means automatic contrast in the web preview.
 export const previewPresets={
-  gaussian_3d:{sigma:.02,gray:.12},
-  uniform_sphere_3d:{diameter:.1,gray:.05},
+  gaussian_3d:{sigma:.02},
+  uniform_sphere_3d:{diameter:.1},
 };
 export function previewIntensity(kind:IntensityModel['kind']):IntensityModel {
-  return {kind,sigma_g_invA:previewPresets.gaussian_3d.sigma,gray_max:previewPresets[kind].gray};
+  return {kind,sigma_g_invA:previewPresets.gaussian_3d.sigma};
 }
 
 /** Web preview defaults only. Keep imported snapshots and numeric API inputs intact. */

@@ -13,11 +13,13 @@ import { physicsKey,PreviewQueue } from './preview-queue';
 import type { Raster } from '../diffraction/progressive';
 import { downsample,previewGrid,type ReflectionImage } from '../diffraction/forward';
 import { DiffractionViewport } from './diffraction-viewport';
+import { distribution,type Distribution,type GrayRange } from './contrast';
+import { ContrastBar,contrastMarkup } from './contrast-bar';
 import { DetectorRegion } from './detector-region';
 import { displayGray,labelVisible,HKL_LABEL_MIN_GRAY } from './diffraction-visibility';
 
 type DisplayPreview=Omit<Preview,'images'>&{images?:Omit<ReflectionImage,'tile'>[]};
-type DisplayRaster=Pick<Raster,'pixels'|'peaks'|'grid'>&Partial<Raster>&{image?:{gray:number;threshold:number;element:SVGElement}};
+type DisplayRaster=Pick<Raster,'pixels'|'peaks'|'grid'>&Partial<Raster>&{stats?:Distribution;image?:{gray:number;lower:number;threshold:number;element:SVGElement}};
 const NS='http://www.w3.org/2000/svg';
 const numberText=(v:number,digits=4)=>Number(v.toFixed(digits)).toString();
 const hklText=(s:Spot)=>'('+s.hkl.join(' ')+')';
@@ -40,18 +42,18 @@ export class DiffractionPanel {
   #model=new DiffractionModel();#open=false;#formKey='';#selected='';#result?:DisplayPreview;#refresh:PreviewRefresh;
   #queue=new PreviewQueue();#raster?:DisplayRaster;#key='';#session=0;#pending=false;
   #expanded=false;#activeScene?:Scene;#sampleInfo='';#requestCount=0;
-  #modes=new Map<Mode,{diameter:number;model:IntensityModel;origin:string}>();
+  #modes=new Map<Mode,{diameter:number;model:IntensityModel}>();
   #view:DiffractionViewport;#region:DetectorRegion;#moving=false;#deferredMotion=false;
-  #grayTagValue?:number;#grayOrigin='既有配置/初值';
-  constructor(private host:HTMLElement,private entry:HTMLButtonElement,private getScene:()=>Scene,private apply:(next:SceneConfig)=>boolean){
+  #bar:ContrastBar;
+  #boardRange:GrayRange={lower:0,upper:1};
+  constructor(private host:HTMLElement,private entry:HTMLButtonElement,private getScene:()=>Scene,private apply:(next:SceneConfig)=>boolean,private applyDisplay:(next:SceneConfig)=>boolean){
     this.#refresh=new PreviewRefresh(()=>this.getScene().revision,()=>this.refresh());
     host.className='diffraction-panel';host.hidden=true;host.setAttribute('aria-label','衍射预览');
     host.innerHTML=`<div class="diffraction-heading"><div><h2>衍射预览</h2><span class="small">理想单晶 · 当前姿态</span></div><div class="diffraction-heading-actions"><button id="dp-reset" title="恢复默认衍射参数与小样品，保留晶体取向；实验室装样按需补偿高度">复位</button><button id="dp-close" aria-label="收起衍射预览">收起</button></div></div>
-<label class="parameter">斑形与信号模型<select id="dp-intensity"><option value="gaussian_3d">三维高斯（像素积分）</option><option value="uniform_sphere_3d">三维均匀球（像素积分）</option></select></label>
 <div id="dp-intensity-fields" class="diffraction-fields">
+<label>斑形与信号模型<select id="dp-intensity"><option value="gaussian_3d">三维高斯（像素积分）</option><option value="uniform_sphere_3d">三维均匀球（像素积分）</option></select></label>
 <label id="dp-sigma-field">高斯 σ_g / Å⁻¹<input id="dp-sigma" type="number" min="0" step="0.0001"></label>
 <label id="dp-diameter-field"><span>倒易斑点直径 / ${math(String.raw`\text{\AA}^{-1}`,'Å⁻¹')}</span><input id="dp-diameter" type="number" min="0" max="0.2" step="0.01"></label>
-<label id="dp-gray-field">固定灰度上限 / 相对单位<input id="dp-gray-max" type="number" min="0" step="any"></label>
 </div>
 <div id="dp-quick" class="diffraction-heading-actions"><button id="dp-width-down">斑宽 ×0.8</button><button id="dp-width-up">斑宽 ×1.25</button><button id="dp-width-default" title="恢复当前斑形的演示斑宽、亮度、阈值与自动分组，保留姿态和实验参数">恢复演示预设</button></div>
 <div id="dp-stage-home"><section id="dp-stage">
@@ -66,16 +68,13 @@ export class DiffractionPanel {
 <g id="dp-axes"></g></svg></div>
 <div class="dp-gesture-hint"></div>
 <output id="dp-region" role="status" hidden></output>
-<div id="dp-lock-tools" hidden>
-<label>每像素灰度上限<input type="number" min="0" step="any" id="dp-lock-gray"></label>
-<button id="dp-lock-fit">适配亮度一次</button><button id="dp-retry">原位重算</button>
-</div></section></div>
+${contrastMarkup}</section></div>
 <dialog id="dp-large" aria-label="放大的全局衍射图"></dialog>
 <p class="small diffraction-key"><span class="spot-key">●</span> 预测反射：越亮表示几何响应越强 <span class="direct-key">⊕</span> 直射束位置 · raw 左上原点</p>
 <p class="small">运动中定时采样，停止后更新最终姿态。</p><p id="dp-light-info" class="small"></p>
 <p class="small">自动HKL标签仅显示当前灰度峰值至少 ${HKL_LABEL_MIN_GRAY}/255 的反射；手动选中可保留定位标签，反射列表不筛选。</p>
 <p id="dp-intensity-note" class="small"></p>
-<div id="dp-sampling-controls" hidden><label class="parameter">显示阈值 / 相对单位<input id="dp-display-threshold" type="number" min="0" step="any"></label><label class="parameter">预览采样<select id="dp-sampling"><option value="adaptive">自动分组（交互预览）</option><option value="raw">逐原始像素（较慢）</option></select></label><button id="dp-match-width">按当前宽度切换斑形</button><button id="dp-fit-gray">按当前帧适配亮度一次</button><p id="dp-width-note" class="small"></p></div>
+<div id="dp-sampling-controls" hidden><label class="parameter">显示阈值 / 相对单位<input id="dp-display-threshold" type="number" min="0" step="any"></label><label class="parameter">预览采样<select id="dp-sampling"><option value="adaptive">自动分组（交互预览）</option><option value="raw">逐原始像素（较慢）</option></select></label><button id="dp-match-width">按当前宽度切换斑形</button><p id="dp-width-note" class="small"></p></div>
 <div class="diffraction-fields"><label>能量 / keV<input id="dp-energy" type="number" min="1" max="500" step="any"></label><div class="diffraction-readout"><span>受照体积重心到平板的<br>垂直距离 / mm</span><output id="dp-normal-distance" aria-label="受照体积重心到平板的垂直距离">—</output></div><label><span>晶格常数 ${math('a','a')} / ${math(String.raw`\text{\AA}`,'Å')}</span><input id="dp-cell-a" type="number" min="0" step="0.0001"></label><label class="check"><input id="dp-labels" type="checkbox">显示 HKL</label></div><p id="dp-lattice-note" class="small"></p>
 <p class="small">能量和照明尺寸的增减箭头每次调整 1 个对应单位；也可直接输入小数。</p>
 <p class="small">换距或横移请调整左侧探测器支撑架的固定位置（LAB X/Z）。该读数从当前受照体积重心垂直量到平板，与衍射图使用同一发射点；没有可用重心时显示“—”。</p>
@@ -99,6 +98,7 @@ export class DiffractionPanel {
 <button id="dp-demo">载入理想对中示例（替换当前配置）</button><p class="small">示例采用合成装配与取向，可看到 (200) 反射；不是四月实测姿态。</p></details>
 <p id="dp-caveat" class="small diffraction-caveat">采用均匀光束与受照重心单点发射模型。积分结果为单位曝光的相对信号，不能直接换算为实测计数。</p>`;
     entry.setAttribute('aria-controls',host.id);entry.setAttribute('aria-expanded','false');entry.onclick=()=>this.setOpen(!this.#open);
+    this.#bar=new ContrastBar(host,()=>this.draw(),range=>this.setContrast(range));
     this.#view=new DiffractionViewport(host,key=>this.selectSpot(key),dragging=>{
       if(dragging&&this.#moving&&this.#view.lock)this.invalidateMotionSample();
       if(!dragging&&this.#deferredMotion&&this.#open)this.#refresh.setOpen(true);
@@ -136,7 +136,6 @@ export class DiffractionPanel {
       const weights=this.#modes.get(other)?.model?.weights;
       if(!saved&&weights)next.weights=structuredClone(weights);
       p.intensity_model=next;
-      this.#grayOrigin=saved?.origin??'演示预设';this.#grayTagValue=next.gray_max??100;
     });
     this.el<HTMLInputElement>('sigma').onchange=()=>this.settingsEdit(p=>{if(p.intensity_model)p.intensity_model.sigma_g_invA=this.num('sigma');});
     this.el<HTMLSelectElement>('sampling').onchange=()=>this.settingsEdit(p=>{if(p.intensity_model)p.intensity_model.preview_sampling=this.el<HTMLSelectElement>('sampling').value as 'adaptive'|'raw';});
@@ -148,8 +147,8 @@ export class DiffractionPanel {
       const im=p.intensity_model;if(!im)return;
       if(im.kind==='gaussian_3d')im.sigma_g_invA=previewPresets.gaussian_3d.sigma;
       else p.spot_diameter_invA=previewPresets.uniform_sphere_3d.diameter;
-      im.gray_max=previewPresets[im.kind].gray;im.display_threshold=0;im.preview_sampling='adaptive';
-      this.#grayOrigin='演示预设';this.#grayTagValue=im.gray_max;this.#region.resetScale(im.kind);
+      delete im.gray_min;delete im.gray_max;im.display_threshold=0;im.preview_sampling='adaptive';
+      this.#region.resetScale(im.kind);
     });
     this.el('match-width').onclick=()=>this.settingsEdit(p=>{
       const im=p.intensity_model;if(!im)return;
@@ -160,17 +159,15 @@ export class DiffractionPanel {
         p.spot_diameter_invA=D;im.kind='uniform_sphere_3d';
       }else{im.sigma_g_invA=p.spot_diameter_invA/(4*Math.sqrt(Math.log(2)));im.kind='gaussian_3d';}
     });
-    this.el('fit-gray').onclick=()=>this.settingsEdit(p=>{
-      if(!p.intensity_model||!this.#result?.images)throw new Error('请先生成有效的三维积分预览，再适配亮度。');
-      if(this.#result.integration_status!=='resolved')throw new Error('当前积分尚未完成，请先切换自动分组或缩窄斑宽，再适配亮度。');
-      if(this.#pending||this.#moving||!this.#raster)throw new Error('请等待静止帧计算完成。');
-      const peak=this.#raster.pixels.reduce((a,b)=>Math.max(a,b),0)*this.grayFactor();
-      if(!(peak>0))throw new Error('当前帧没有入板信号，无法适配亮度；请先调整姿态或载入对中示例。');
-      p.intensity_model.gray_max=peak;
-      this.#grayTagValue=peak;this.#grayOrigin='会话内已人工适配一次';
-    });
-    this.el<HTMLInputElement>('gray-max').onchange=()=>this.settingsEdit(p=>{if(p.intensity_model){p.intensity_model.gray_max=this.num('gray-max');this.#grayTagValue=p.intensity_model.gray_max;this.#grayOrigin='会话内手动设置';}});
-    this.el<HTMLInputElement>('display-threshold').onchange=()=>this.settingsEdit(p=>{if(p.intensity_model)p.intensity_model.display_threshold=this.num('display-threshold');});
+    this.el('fit-gray').onclick=()=>{
+      if(this.#result?.integration_status!=='resolved'){this.message('当前积分尚未完成，请先切换自动分组或缩窄斑宽，再适配亮度。',true);return;}
+      const peak=this.#raster?.stats?.peak;
+      if(!peak){this.message('当前帧没有入板信号，无法适配亮度。',true);return;}
+      this.setContrast({lower:0,upper:peak});
+    };
+    this.el<HTMLInputElement>('display-threshold').onchange=()=>this.edit(c=>{
+      c.diffraction!.intensity_model!.display_threshold=this.num('display-threshold');return c;
+    },true);
     this.el<HTMLInputElement>('labels').onchange=()=>this.settingsEdit(p=>p.show_hkl=this.el<HTMLInputElement>('labels').checked);
     this.el<HTMLSelectElement>('model').onchange=()=>this.settingsEdit(p=>p.reflection_model=this.el<HTMLSelectElement>('model').value as 'fcc'|'primitive');
     this.el('enable-support').onclick=()=>this.edit(c=>{const p=c.diffraction;if(!p)throw new Error('请先选择样品与探测器。');return withDetectorSupport(c,p.detector_id);});
@@ -195,9 +192,22 @@ export class DiffractionPanel {
   private num(id:string){const el=this.el<HTMLInputElement>(id);return el.value.trim()===''?NaN:Number(el.value);}
   private snapshot(){return withPreviewModel(this.getScene().save_state());}
   private reference():Vec3 {const v=['h','k','l'].map(id=>this.num(id)) as Vec3;if(v.some(n=>!Number.isInteger(n)||Math.abs(n)>100)||v.every(n=>n===0))throw new Error('晶面指标需为整数、不能全为零，绝对值不超过 100。');return v;}
-  private edit(action:(c:SceneConfig)=>SceneConfig){
+  private setContrast(range?:GrayRange){
+    if(this.#view.lock){
+      const im=this.snapshot().diffraction?.intensity_model;
+      if(im)this.#region.setScale(im.kind,range);
+      this.draw();return;
+    }
+    this.edit(c=>{
+      const im=c.diffraction!.intensity_model!;
+      if(range){im.gray_min=range.lower;im.gray_max=range.upper;}
+      else{delete im.gray_min;delete im.gray_max;}
+      return c;
+    },true);
+  }
+  private edit(action:(c:SceneConfig)=>SceneConfig,displayOnly=false){
     const rejected=(message:string)=>{const c=this.snapshot();this.refreshFields(c,c.diffraction,true);this.message(message,true);};
-    try{const next=withPreviewModel(action(this.snapshot()));if(this.apply(next)){this.#formKey='';this.update();}else rejected('参数未应用，已恢复有效值；请检查页面的错误提示。');}
+    try{const next=withPreviewModel(action(this.snapshot()));if(displayOnly?this.applyDisplay(next):this.apply(next)){this.#formKey='';this.update();}else rejected('参数未应用，已恢复有效值；请检查页面的错误提示。');}
     catch(error){rejected(String(error instanceof Error?error.message:error));}
   }
   private settingsEdit(action:(p:DiffractionSettings)=>void){this.edit(c=>{const p=c.diffraction;if(!p)throw new Error('请先在高级区选择样品和探测器。');action(p);c.diffraction=p;return c;});}
@@ -205,12 +215,13 @@ export class DiffractionPanel {
   private rememberMode(p:DiffractionSettings){
     if(!p.intensity_model)return;
     this.#modes.set(p.intensity_model.kind,{
-      diameter:p.spot_diameter_invA,model:structuredClone(p.intensity_model),origin:this.#grayOrigin,
+      diameter:p.spot_diameter_invA,model:structuredClone(p.intensity_model),
     });
   }
-  private grayFactor(){return this.#raster?.grid[0]===1072?4:1;}
+  private grayFactor(){return this.#raster?.detail&&this.#raster.grid[0]===1072?4:1;}
   private expand(value:boolean,refresh=true){
     if(this.#expanded===value)return;
+    if(this.#bar.preview){this.#bar.stop();this.draw();}
     this.#expanded=value;
     const dialog=this.el<HTMLDialogElement>('large'),button=this.el('expand');
     button.setAttribute('aria-expanded',String(value));
@@ -232,12 +243,12 @@ export class DiffractionPanel {
   resetPreviewSession(){
     this.expand(false,false);this.invalidate();this.#view.reset();
     this.#selected='';this.#modes.clear();
-    this.#grayTagValue=undefined;this.#grayOrigin='既有配置/初值';this.#region.resetScale();
+    this.#bar.stop();this.#region.resetScale();
   }
   setOpen(open:boolean){
     this.#open=open;this.host.hidden=!open;this.entry.setAttribute('aria-expanded',String(open));document.querySelector('.workbench')!.classList.toggle('diffraction-open',open);
     if(open)this.#formKey='';
-    else{this.#view.cancelDrag();this.expand(false,false);this.invalidate();}
+    else{this.#bar.stop();this.#view.cancelDrag();this.expand(false,false);this.invalidate();}
     this.#refresh.setOpen(open);
     if(open)this.el('close').focus();else this.entry.focus();
   }
@@ -258,7 +269,10 @@ export class DiffractionPanel {
       this.el<HTMLButtonElement>('fit-gray').disabled=moving;
       if(moving&&this.#result)this.el('grid').textContent='运动中 · 等待新采样';
     }
-    if(moving&&!this.#moving)this.#region.motion();
+    if(moving&&!this.#moving){
+      this.#region.motion();
+      if(this.#view.lock)this.draw();
+    }
     this.#moving=moving;
     if(this.#open&&this.#activeScene!==this.getScene()){
       this.resetPreviewSession();this.#refresh.setOpen(true);
@@ -287,7 +301,10 @@ export class DiffractionPanel {
     typesetMath(this.host);
     if(key===this.#key){
       this.#region.sync(c,this.#pending,this.#moving);
-      if(!this.#pending&&this.#result){this.#result.revision=scene.revision;this.draw();}
+      if(!this.#pending){
+        if(this.#result)this.#result.revision=scene.revision;
+        this.draw();
+      }
       return;
     }
     const center=scene.get_sample_point(p.sample_id,'center').position,beam=c.assembly.beam.point_mm;
@@ -333,7 +350,8 @@ export class DiffractionPanel {
     }catch(error){this.failed(String(error instanceof Error?error.message:error));}
   }
   private failed(message:string){
-    this.#key='';this.#result=undefined;this.#raster=undefined;this.draw();
+    // Retain the failed key. A display edit must not retry physics.
+    this.#result=undefined;this.#raster=undefined;this.draw();
     this.el('grid').textContent='无法生成预览';this.message(message,true);
   }
   private refreshFields(c:SceneConfig,p?:DiffractionSettings,force=false){
@@ -348,14 +366,14 @@ export class DiffractionPanel {
     const gaussian=p?.intensity_model?.kind==='gaussian_3d';
     this.el('sigma-field').hidden=!gaussian;
     this.el('diameter-field').hidden=!p||gaussian;
-    this.el('gray-field').hidden=this.el('quick').hidden=this.el('sampling-controls').hidden=!p?.intensity_model;
+    this.el('contrast').hidden=this.el('quick').hidden=this.el('sampling-controls').hidden=!p?.intensity_model;
     if(!p){this.el<HTMLDetailsElement>('advanced').open=true;this.spacing();return;}
     this.el<HTMLSelectElement>('intensity').disabled=!p;
     this.el<HTMLSelectElement>('intensity').value=p.intensity_model!.kind;
     this.el<HTMLSelectElement>('sampling').value=p.intensity_model?.preview_sampling??'adaptive';
     this.el<HTMLInputElement>('sigma').disabled=p.intensity_model?.kind!=='gaussian_3d';
     this.el<HTMLInputElement>('diameter').disabled=p.intensity_model?.kind==='gaussian_3d';
-    const intensityValues={'sigma':p.intensity_model?.sigma_g_invA??previewPresets.gaussian_3d.sigma,'gray-max':p.intensity_model?.gray_max??100,'display-threshold':p.intensity_model?.display_threshold??0};
+    const intensityValues={'sigma':p.intensity_model?.sigma_g_invA??previewPresets.gaussian_3d.sigma,'display-threshold':p.intensity_model?.display_threshold??0};
     for(const [id,v]of Object.entries(intensityValues))if(force||document.activeElement!==this.el(id))this.el<HTMLInputElement>(id).value=String(v);
     this.el<HTMLInputElement>('sigma').step=String(intensityValues.sigma/10);
     this.el<HTMLInputElement>('diameter').step=p.intensity_model?.kind==='uniform_sphere_3d'?String(Math.max(.000001,p.spot_diameter_invA/10)):'0.01';
@@ -364,7 +382,7 @@ export class DiffractionPanel {
       ?`高斯演示 σ_g = ${previewPresets.gaussian_3d.sigma} Å⁻¹。当前单轴剖面 FWHM ≈ ${numberText(2*Math.sqrt(2*Math.log(2))*intensityValues.sigma,7)} Å⁻¹。`
       :`均匀球演示直径 D = ${previewPresets.uniform_sphere_3d.diameter} Å⁻¹。`)+
       '预设便于在初始姿态观察低阶斑点，峰宽未经实测标定。匹配仅近似保持摇摆曲线峰宽。';
-    this.el('intensity-note').textContent='全板按显示格设定灰度和阈值，4288² 板每格等效 8×8 个原始像素。放大后按面积换算亮度。锁定区的灰度上限按单个原始像素设置，手动适配后跨姿态保持。积分和始终使用原值。';
+    this.el('intensity-note').textContent='自动按每帧均值 ± 3 倍标准差显示。比较不同姿态前请固定黑白点。全板按参考显示格计，锁定区按单个原始像素计。直方图纵轴为对数格数。积分和使用原始信号。';
     const cell=c.devices.devices.find(d=>d.id===p.sample_id)!.crystal!.cell;
     const values:Record<string,string|number>={energy:p.energy_keV,'cell-a':cell.a,diameter:p.spot_diameter_invA,model:p.reflection_model,shape:p.sample_shape.kind,'size-x':p.sample_shape.size_mm[0],'size-y':p.sample_shape.size_mm[1],'size-z':p.sample_shape.size_mm[2],'beam-x':p.beam_size_mm[0],'beam-y':p.beam_size_mm[1],limit:p.hkl_limit};
     this.el('lattice-note').innerHTML=isCubic(cell)?`立方晶格：修改 ${math('a','a')} 会同步更新 ${math('a=b=c','a=b=c')} 和参考晶面间距 ${math('d','d')}；失去焦点或按 Enter 后应用。`:`当前为非立方晶胞：这里只修改 ${math('a','a')}，保留 ${math('b,c','b、c')} 和夹角；其他晶胞参数可在配置 JSON 中编辑。`;
@@ -448,7 +466,7 @@ export class DiffractionPanel {
       const hit=this.svg('circle',{cx,cy,r:Math.max(9,radius),fill:'transparent',class:'diffraction-hit','data-anchor':cx+' '+cy,'data-hkl':key});hit.addEventListener('click',()=>this.selectSpot(key));svg.append(hit);
       select.add(new Option(hklText(spot),key));
       const model=p?.intensity_model;
-      const visible=this.#region.label(key,labelVisible(tilePeaks.get(key)??0,model?.gray_max??100,model?.display_threshold??0));
+      const visible=this.#region.label(key,labelVisible(tilePeaks.get(key)??0,this.#boardRange.upper,model?.display_threshold??0,this.#boardRange.lower));
       if(p?.show_hkl&&!selected&&!visible)dimLabels++;
       if(p?.show_hkl&&(selected||visible)&&labels<24){
         const text=hklText(spot),w=text.length*7.5+8,h=19;
@@ -473,8 +491,19 @@ export class DiffractionPanel {
     }
     return {labels,dimLabels};
   }
+  private contrast(model:IntensityModel){
+    const raster=this.#raster,locked=!!this.#view.lock;
+    if(raster&&this.#result?.integration_status==='resolved')raster.stats??=distribution(raster.pixels,this.grayFactor());
+    const stats=raster?.stats,preview=this.#bar.preview;
+    const fixed=model.gray_max===undefined?undefined:{lower:model.gray_min??0,upper:model.gray_max};
+    this.#boardRange=(!locked?preview:undefined)??fixed??stats?.auto??{lower:0,upper:1};
+    const local=this.#region.contrast(this.#boardRange,model,preview);
+    if(locked)this.#bar.show(true,local.range,local.auto,local.threshold,local.stats);
+    else this.#bar.show(false,this.#boardRange,!fixed&&!preview,model.display_threshold??0,stats);
+  }
   private draw(){
     const {board:svg,axes}=this.#view,r=this.#result,p=this.snapshot().diffraction;
+    if(p?.intensity_model)this.contrast(p.intensity_model);
     svg.replaceChildren();axes.replaceChildren();
     delete this.host.dataset.integration;delete this.host.dataset.rawSum;delete this.host.dataset.previewSum;
     svg.append(this.svg('rect',{x:42,y:18,width:438,height:438,fill:'#000000'}));
@@ -487,21 +516,21 @@ export class DiffractionPanel {
       this.#region.paint();if(p?.intensity_model)this.annotate(select,p);return;
     }
     const raster=this.#raster,grid=raster?.grid??previewGrid(r.panel.pixels),factor=this.grayFactor();this.host.dataset.previewGrid=JSON.stringify(grid);
-    const gray=p?.intensity_model?.gray_max??100;
-    if(gray!==this.#grayTagValue)this.#grayOrigin=p?.intensity_model&&gray===previewPresets[p.intensity_model.kind].gray?'演示标尺':'既有配置/初值';
-    this.host.dataset.grayOrigin=this.#grayOrigin;
+    const {lower,upper:gray}=this.#boardRange;
+    const origin=p?.intensity_model?.gray_max===undefined?'自动 ±3σ':'固定';
+    this.host.dataset.grayOrigin=origin;
     let rawSum=0,previewSum=0;const samplingStride=Math.max(1,...(r.images??[]).map(i=>i.sampling_stride)),tilePeaks=new Map<string,number>();
     if(r.images&&raster){
       const pixels=raster.pixels;
       r.images.forEach((im,i)=>tilePeaks.set(im.hkl.join(','),raster.peaks[i]*factor));
       rawSum=r.images.reduce((s,i)=>s+i.pixel_sum,0);previewSum=pixels.reduce((s,v)=>s+v,0);
       const threshold=p?.intensity_model?.display_threshold??0;
-      if(!raster.image||raster.image.gray!==gray||raster.image.threshold!==threshold){
+      if(!raster.image||raster.image.gray!==gray||raster.image.lower!==lower||raster.image.threshold!==threshold){
         const canvas=document.createElement('canvas');canvas.width=grid[0];canvas.height=grid[1];
         const context=canvas.getContext('2d')!,data=context.createImageData(...grid);
-        pixels.forEach((v,i)=>{const level=displayGray(v*factor,gray,threshold);data.data[4*i]=data.data[4*i+1]=data.data[4*i+2]=level;data.data[4*i+3]=255;});
+        pixels.forEach((v,i)=>{const level=displayGray(v*factor,gray,threshold,lower);data.data[4*i]=data.data[4*i+1]=data.data[4*i+2]=level;data.data[4*i+3]=255;});
         context.putImageData(data,0,0);
-        raster.image={gray,threshold,element:this.svg('image',{x:42,y:18,width:438,height:438,href:canvas.toDataURL(),'image-rendering':'pixelated',class:'diffraction-intensity'})};
+        raster.image={gray,lower,threshold,element:this.svg('image',{x:42,y:18,width:438,height:438,href:canvas.toDataURL(),'image-rendering':'pixelated',class:'diffraction-intensity'})};
       }
       svg.append(raster.image.element);
       if(!raster.detail)this.el('grid').textContent=`全板 ${grid.join(' × ')} · ${r.integration_status==='resolved'?'底图':'未完成'}`;
@@ -517,7 +546,7 @@ export class DiffractionPanel {
       const failures=r.images.filter(i=>i.status==='unresolved');
       const resolution=raster?.refined?`峰区 ${raster.target}×${raster.target} · 其余组内细节未解析。`:'';
       const sampling=resolution||(samplingStride>1?`自动分组，最大 ${samplingStride}×${samplingStride} 原始像素/组；组内细节未解析。`:'逐原始像素。');
-      this.message('全板 · '+(failures.length?`${formatIntegrationFailure(failures[0].reason)} 当前仅为未完成预览；可恢复演示预设、缩窄斑宽或减小枚举范围。`:`${sampling} ${samplingStride>1?'分组积分和':'原始像素和'} ${numberText(rawSum,6)}；${grid[0]}×${grid[1]} 预览总和 ${numberText(previewSum,6)}；${r.spots.length} 个入板反射（计算支持内）${annotation}。${r.spots.length===0?'当前姿态无入板信号，可调整旋转角或载入理想对中示例。':''}`)+` 全局标尺：${factor===4?'每 8×8 等效信号':'每显示格积分信号'}，上限 ${Number(gray.toPrecision(6))}（${this.#grayOrigin}）。`,failures.length>0);
+      this.message('全板 · '+(failures.length?`${formatIntegrationFailure(failures[0].reason)} 当前仅为未完成预览；可恢复演示预设、缩窄斑宽或减小枚举范围。`:`${sampling} ${samplingStride>1?'分组积分和':'原始像素和'} ${numberText(rawSum,6)}；${grid[0]}×${grid[1]} 预览总和 ${numberText(previewSum,6)}；${r.spots.length} 个入板反射（计算支持内）${annotation}。${r.spots.length===0?'当前姿态无入板信号，可调整旋转角或载入理想对中示例。':''}`)+` 全局标尺：${factor===4?'每 8×8 等效信号':'每显示格积分信号'}，上限 ${Number(gray.toPrecision(6))}（${origin}）。`,failures.length>0);
     }
     if(raster?.detail){
       const quality=raster.detail==='motion'?'运动采样':r.integration_status!=='resolved'?'计算未完成':
@@ -529,13 +558,13 @@ export class DiffractionPanel {
     }
     this.el('source').textContent=(light.centroid_lab_mm?`发射重心 LAB (${light.centroid_lab_mm.map(v=>numberText(v,4)).join(', ')}) mm；交叠体积约 ${numberText(light.volume_mm3,6)} mm³。`:'')+` 体积积分 ${light.resolution}×${light.resolution}；枚举各指标 −${p?.hkl_limit}…${p?.hkl_limit}。`;
     this.host.dataset.result=JSON.stringify({revision:r.revision,source:light.centroid_lab_mm,source_normal_distance_mm:r.source_normal_distance_mm,spots:r.spots.map(s=>({hkl:s.hkl,u:s.u,v:s.v,weight:s.weight}))});
-    if(r.images){this.host.dataset.integration=r.integration_status;if(samplingStride===1&&r.integration_status==='resolved')this.host.dataset.rawSum=String(rawSum);this.host.dataset.previewSum=String(previewSum);this.host.dataset.result=JSON.stringify({revision:r.revision,raw_pixels:r.panel.pixels,preview_grid:grid,gray_origin:this.#grayOrigin,algorithm:p?.intensity_model?.kind==='gaussian_3d'&&p.intensity_model.preview_sampling!=='raw'?'gaussian-plane-with-ring-fallback':'rings',mode:p?.intensity_model?.kind,source:light.centroid_lab_mm,source_normal_distance_mm:r.source_normal_distance_mm,integration:r.integration_status,sampling_stride:samplingStride,
+    if(r.images){this.host.dataset.integration=r.integration_status;if(samplingStride===1&&r.integration_status==='resolved')this.host.dataset.rawSum=String(rawSum);this.host.dataset.previewSum=String(previewSum);this.host.dataset.result=JSON.stringify({revision:r.revision,raw_pixels:r.panel.pixels,preview_grid:grid,gray_origin:origin,algorithm:p?.intensity_model?.kind==='gaussian_3d'&&p.intensity_model.preview_sampling!=='raw'?'gaussian-plane-with-ring-fallback':'rings',mode:p?.intensity_model?.kind,source:light.centroid_lab_mm,source_normal_distance_mm:r.source_normal_distance_mm,integration:r.integration_status,sampling_stride:samplingStride,
       detail:raster?.detail,cells:raster?.cells,evaluations:raster?.evaluations,refined_parents:raster?.refined,
       refined_stride:raster?.refined?raster.target:null,limited:raster?.limited,gray_factor:factor,
       raw_sum:samplingStride===1&&r.integration_status==='resolved'?rawSum:null,integrated_sum:r.integration_status==='resolved'?rawSum:null,
-      partial_sum:r.integration_status==='resolved'?null:rawSum,preview_sum:previewSum,gray_max:p?.intensity_model?.gray_max??100,spots:r.spots.map(s=>({hkl:s.hkl,u:s.u,v:s.v})),images:r.images.filter(i=>i.pixel_sum>0||i.status==='unresolved').map(i=>({hkl:i.hkl,pixel_sum:i.pixel_sum,sampling_stride:i.sampling_stride,sphere_integral:i.sphere_integral,tail_bound:i.tail_bound,estimated_quadrature_error:i.estimated_quadrature_error,status:i.status,reason:i.reason}))});}
+      partial_sum:r.integration_status==='resolved'?null:rawSum,preview_sum:previewSum,gray_min:lower,gray_max:gray,spots:r.spots.map(s=>({hkl:s.hkl,u:s.u,v:s.v})),images:r.images.filter(i=>i.pixel_sum>0||i.status==='unresolved').map(i=>({hkl:i.hkl,pixel_sum:i.pixel_sum,sampling_stride:i.sampling_stride,sphere_integral:i.sphere_integral,tail_bound:i.tail_bound,estimated_quadrature_error:i.estimated_quadrature_error,status:i.status,reason:i.reason}))});}
     else{delete this.host.dataset.integration;delete this.host.dataset.rawSum;delete this.host.dataset.previewSum;}
   }
   private selectSpot(key:string){this.#selected=key;this.draw();}
-  dispose(){this.invalidate();this.#view.dispose();this.#refresh.dispose();}
+  dispose(){this.invalidate();this.#bar.stop();this.#view.dispose();this.#refresh.dispose();}
 }

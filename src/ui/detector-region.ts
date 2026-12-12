@@ -2,6 +2,7 @@ import type { IntensityModel,SceneConfig } from '../core/types';
 import { cellArea,referenceArea,visibleRegion,type Region,type RegionResult } from '../diffraction/region';
 import type { DiffractionViewport } from './diffraction-viewport';
 import { displayGray,labelVisible } from './diffraction-visibility';
+import { distribution,type Distribution,type GrayRange } from './contrast';
 import { physicsKey,type PreviewQueue } from './preview-queue';
 
 const NS='http://www.w3.org/2000/svg';
@@ -17,47 +18,38 @@ export class DetectorRegion {
   #key='';
   #data?:RegionResult;
   #requests=0;
-  #scales=new Map<IntensityModel['kind'],number>();
+  #scales=new Map<IntensityModel['kind'],GrayRange|null>();
+  #range:GrayRange={lower:0,upper:1};
+  #stats?:Distribution;
   #peaks=new Map<string,number>();
   #image?:SVGImageElement;
   #renderKey='';
   #report:HTMLElement;
-  #tools:HTMLElement;
-  #fit:HTMLButtonElement;
   #retry:HTMLButtonElement;
-  #gray:HTMLInputElement;
 
   constructor(host:HTMLElement,private view:DiffractionViewport,private queue:PreviewQueue,
               private redraw:()=>void,private failure:(reason?:string)=>string){
     this.#report=host.querySelector('#dp-region')!;
-    this.#tools=host.querySelector('#dp-lock-tools')!;
-    this.#fit=host.querySelector('#dp-lock-fit')!;
     this.#retry=host.querySelector('#dp-retry')!;
-    this.#gray=host.querySelector('#dp-lock-gray')!;
-    this.#gray.onchange=()=>{
-      const value=Number(this.#gray.value);
-      if(!this.model)return;
-      if(value>0&&Number.isFinite(value))this.#scales.set(this.model.kind,value);
-      if(this.#data){this.display();this.redraw();}
-      else this.#gray.value=String(this.upper);
-    };
-    this.#fit.onclick=()=>{
-      if(this.#data?.status!=='resolved'||!this.model)return;
-      const peak=this.#data.pixels.reduce((a,b)=>Math.max(a,b),0);
-      if(peak>0){this.#scales.set(this.model.kind,peak);this.display();this.redraw();}
-    };
     this.#retry.onclick=()=>{this.cancel();this.plan();this.redraw();};
   }
 
   get geometry(){return this.#data?.geometry;}
   private get model(){return this.#config?.diffraction?.intensity_model;}
   private get area(){return referenceArea(this.view.size);}
-  private get upper(){
-    const model=this.model!;
-    return (this.view.lock?this.#scales.get(model.kind):undefined)??(model.gray_max??100)/this.area;
-  }
   private get threshold(){return (this.model?.display_threshold??0)/this.area;}
 
+  setScale(mode:IntensityModel['kind'],range?:GrayRange){
+    this.#scales.set(mode,range??null);
+  }
+  contrast(board:GrayRange,model:IntensityModel,preview?:GrayRange){
+    const inherited={lower:board.lower/this.area,upper:board.upper/this.area};
+    const override=this.#scales.get(model.kind);
+    const auto=override===null||(override===undefined&&model.gray_max===undefined);
+    this.#range=this.view.lock?preview??override??(auto?this.#stats?.auto:undefined)??inherited:inherited;
+    if(this.#data)this.display();
+    return {range:this.#range,auto:auto&&!preview,stats:this.#stats,threshold:this.threshold};
+  }
   resetScale(mode?:IntensityModel['kind']){
     if(mode)this.#scales.delete(mode);else this.#scales.clear();
   }
@@ -66,12 +58,12 @@ export class DetectorRegion {
     clearTimeout(this.#timer);this.#timer=undefined;
     this.queue.cancelWaitingRegion();
     this.#image?.remove();this.#image=undefined;
-    this.#data=undefined;this.#peaks.clear();this.#key='';
+    this.#data=undefined;this.#stats=undefined;this.#peaks.clear();this.#key='';
     delete this.#report.dataset.result;
   }
   clear(){
     this.cancel();this.#config=undefined;this.#blocked=false;
-    this.#tools.hidden=true;this.state('idle','');
+    this.state('idle','');
   }
   motion(){
     this.#moving=true;this.cancel();
@@ -83,7 +75,8 @@ export class DetectorRegion {
   }
   changed(){
     if(!this.#config)return;
-    const repaint=!!this.#data;
+    const lockChanged=Boolean(this.view.lock)===this.#retry.hidden;
+    const repaint=!!this.#data||lockChanged;
     this.cancel();this.plan();
     if(repaint)this.redraw();
   }
@@ -91,10 +84,8 @@ export class DetectorRegion {
     this.#report.dataset.state=value;
     this.#report.hidden=!message;
     this.#report.textContent=message;
-    this.#tools.hidden=!this.view.lock||!this.model;
-    this.#fit.disabled=value!=='resolved'||!this.#data?.sum;
+    this.#retry.hidden=!this.view.lock||!this.model;
     this.#retry.disabled=this.view.dragging||this.#moving||this.#blocked||value==='computing';
-    if(this.model)this.#gray.value=String(this.upper);
   }
   private plan(){
     const config=this.#config,p=config?.diffraction;
@@ -108,7 +99,7 @@ export class DetectorRegion {
       this.cancel();this.state('idle',region==='limited'?'当前显示全板底图 · 继续放大可缩小积分范围':'');return;
     }
     const key=physicsKey(config,p,!!lock)+JSON.stringify(region);
-    if(key===this.#key&&this.#data){this.display();return;}
+    if(key===this.#key&&this.#data)return;
     if(this.#blocked){
       this.cancel();this.state('waiting','等待当前姿态的底图…');return;
     }
@@ -126,14 +117,17 @@ export class DetectorRegion {
         }
         this.#data=reply.region;
         this.#peaks=new Map(reply.region.reflections.map(i=>[i.hkl.join(','),i.peak]));
-        this.display();this.redraw();
+        // Only locked 1×1 samples have a local histogram. Grouped free zoom
+        // inherits the board scale. Masked exterior samples are not counted.
+        if(lock&&reply.region.status==='resolved')this.#stats=distribution(reply.region.pixels,1,reply.region.mask);
+        this.redraw();
       }});
     },lock?0:150);
   }
   private display(){
     const data=this.#data!;
     const {pixels,mask,geometry,rectangle:r,stride,sum,status,...metrics}=data;
-    this.#report.dataset.result=JSON.stringify({...metrics,rectangle:r,stride,sum,status,gray:this.upper,
+    this.#report.dataset.result=JSON.stringify({...metrics,rectangle:r,stride,sum,status,gray:this.#range.upper,lower:this.#range.lower,
       threshold:this.threshold,masked:mask?.includes(0)??false});
     const last=(end:number,axis:number)=>(this.view.lock?end:Math.min(end,this.view.size[axis]))-1;
     const range=`u ${r.u0}…${last(r.u0+r.width,0)} · v ${r.v0}…${last(r.v0+r.height,1)}`;
@@ -153,13 +147,13 @@ export class DetectorRegion {
   }
 
   label(key:string,base:boolean){
-    return this.#data?.status==='resolved'?labelVisible(this.#peaks.get(key)??0,this.upper,this.threshold):base;
+    return this.#data?.status==='resolved'?labelVisible(this.#peaks.get(key)??0,this.#range.upper,this.threshold,this.#range.lower):base;
   }
 
   paint(){
     const data=this.#data;
     if(data?.status!=='resolved')return;
-    const upper=this.upper,threshold=this.threshold,key=upper+' '+threshold;
+    const {lower,upper}=this.#range,threshold=this.threshold,key=lower+' '+upper+' '+threshold;
     if(!this.#image||key!==this.#renderKey){
       this.#renderKey=key;
       const {rectangle:r,stride,pixels,mask}=data;
@@ -169,7 +163,7 @@ export class DetectorRegion {
       for(let i=0;i<pixels.length;i++){
         const x=i%w,y=Math.floor(i/w);
         const gray=mask&&!mask[i]?((x+y)%12<6?75:115):displayGray(
-          pixels[i]/cellArea(size,r.u0+x*stride,r.v0+y*stride,stride),upper,threshold);
+          pixels[i]/cellArea(size,r.u0+x*stride,r.v0+y*stride,stride),upper,threshold,lower);
         rgba.data[4*i]=rgba.data[4*i+1]=rgba.data[4*i+2]=gray;rgba.data[4*i+3]=255;
       }
       context.putImageData(rgba,0,0);

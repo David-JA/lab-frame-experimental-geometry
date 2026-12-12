@@ -197,7 +197,8 @@ window.addEventListener('pagehide',event=>{
   deviceControls?.pauseMotion('已离开页面，已暂停。');
   if(!event.persisted){deviceControls?.dispose();viewer?.dispose();diffractionPanel?.dispose();}
 });
-diffractionPanel=new DiffractionPanel(byId('diffraction-panel'),byId('open-diffraction'),()=>scene,next=>applyDiffractionConfig(()=>next,true));
+diffractionPanel=new DiffractionPanel(byId('diffraction-panel'),byId('open-diffraction'),()=>scene,
+  next=>applyDiffractionConfig(()=>next,true),next=>change(()=>scene.restore_state(next),undefined,true));
 buildControls();editor.value=JSON.stringify(scene.save_state(),null,2);render();
 if(syntheticExample)viewer?.focus_apparatus();else viewer?.focus_illumination();
 status('配置已加载');

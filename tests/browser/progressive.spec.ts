@@ -19,7 +19,7 @@ test('Gaussian preview reuses physics, preserves brightness on enlargement and r
   await expect(local).toHaveAttribute('data-state','resolved');
   const localTime=()=>local.evaluate(el=>JSON.parse(el.dataset.result!).ms);
   const time=await localTime();
-  for(const [id,value] of [['gray-max','.14'],['display-threshold','.0001']]){
+  for(const [id,value] of [['lock-gray','.14'],['display-threshold','.0001']]){
     const field=page.locator('#dp-'+id);await field.fill(value);await field.press('Tab');
   }
   await page.locator('#dp-labels').uncheck();await page.locator('#dp-labels').check();
@@ -121,7 +121,8 @@ test('wheel and pan anchor the detector and refine the visible peak without chan
   });
   console.log('zoom, release to decoded image + two frames (ms), stride, per-pixel limit, sum, requests',times);
   expect(times.map(t=>t[5])).toEqual([1,2,3,4]);
-  expect(times.every(t=>t[3]===.12/64)).toBe(true);
+  const fullScale=await panel.evaluate(el=>JSON.parse(el.dataset.result!).gray_max);
+  expect(times.every(t=>t[3]===fullScale/64)).toBe(true);
   await expect(page.locator('#dp-scale')).toHaveText('2000%');
   await page.screenshot({path:'artifacts/gaussian-preview/zoomed.png'});
   await page.mouse.move(x,y);await page.mouse.down({button:'middle'});await page.mouse.move(x+50,y,{steps:5});
@@ -146,6 +147,10 @@ test('worker startup failure leaves no stale frame and reopening can recover',as
   await page.locator('#open-diffraction').click();
   await expect(page.locator('#dp-status')).toContainText('预览线程');
   await expect(page.locator('.diffraction-intensity')).toHaveCount(0);
+  const panel=page.locator('#diffraction-panel'),requests=await panel.getAttribute('data-requests');
+  await page.locator('#dp-gray-max').fill('.03');await page.locator('#dp-gray-max').press('Tab');
+  expect(await panel.getAttribute('data-requests')).toBe(requests);
+  await expect(page.locator('#dp-status')).toContainText('预览线程');
   await page.locator('#dp-close').click();await page.locator('#open-diffraction').click();
   await expect(page.locator('#diffraction-panel')).toHaveAttribute('data-integration','resolved');
 });

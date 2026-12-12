@@ -5,7 +5,7 @@ import type { Reply,Request } from '../diffraction/preview-worker';
 // Local raw windows never use the global sampling mode.
 export function physicsKey(c:SceneConfig,p:DiffractionSettings,local=false){
   const {show_hkl,intensity_model:im,...rest}=p;
-  const model=im?{...im,gray_max:undefined,display_threshold:undefined,
+  const model=im?{...im,gray_min:undefined,gray_max:undefined,display_threshold:undefined,
     preview_sampling:local?undefined:im.preview_sampling}:undefined;
   const {display,...state}=c.experiment_state;
   return JSON.stringify({...c,experiment_state:state,diffraction:{...rest,intensity_model:model}});

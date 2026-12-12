@@ -57,7 +57,8 @@ test('drag a locked image in either view, commit once on release and roll back a
     expect(await region.getAttribute('data-requests')).toBe(String(count));
     await page.mouse.up();
     await expect(region).toHaveAttribute('data-state','resolved');
-    expect(await result()).toMatchObject({rectangle:target,stride:1,gray:.12/64});
+    expect(await result()).toMatchObject({rectangle:target,stride:1});
+    await expect(page.locator('#dp-auto')).toHaveAttribute('aria-pressed','true');
     expect((await transfer(page)).rectangle).toEqual(target);
     await expect(page.locator('#dp-lock')).toHaveAttribute('aria-pressed','true');
     await expect(spots).toHaveValue('-2,0,0');
@@ -145,7 +146,7 @@ test('one locked raw region survives sampling, HKL changes, motion and failed bo
   expect(first.rectangle).toEqual({u0:2819,v0:1955,width:256,height:256});expect(first.stride).toBe(1);
   expect(first.sum).toBeGreaterThan(0);expect(raw.pixels.length).toBe(65536);
   expect(raw.pixels.reduce((a:number,b:number)=>a+b,0)).toBeCloseTo(first.sum,8);
-  expect(first.gray).toBe(.12/64);
+  expect(first.gray).toBeCloseTo(autoRange(raw.pixels).upper,11);
   const count=await region.getAttribute('data-requests');
   await page.locator('#dp-spots').selectOption('-2,0,0');
   await page.locator('#dp-lock-fit').click();const gray=(await get()).gray;
@@ -312,7 +313,8 @@ test('a peak crossing the detector boundary locks at its off-board center, even 
   await expect(region).toHaveAttribute('data-state','resolved');
   const r=await region.evaluate(el=>JSON.parse(el.dataset.result!));
   expect(r.rectangle).toMatchObject({u0:1475,v0:811});expect(r.sum).toBeGreaterThan(0);expect(r.masked).toBe(true);
-  expect(r.gray).toBeCloseTo(.12/(1600*2001/512**2),10);
+  const raw=await transfer(page);
+  expect(r.gray).toBeCloseTo(autoRange(raw.pixels.filter((_:number,i:number)=>raw.mask[i])).upper,11);
   const moved=await dragLock(page,34,-39);await page.mouse.up();
   await expect(region).toHaveAttribute('data-state','resolved');
   expect((await transfer(page)).rectangle).toEqual(moved);
@@ -324,3 +326,9 @@ test('a peak crossing the detector boundary locks at its off-board center, even 
   await expect(page.locator('#dp-plot > rect')).toHaveAttribute('fill','url(#dp-outside)');
   await expect(page.locator('[data-axis="u"]').first()).toHaveText(String(moved.u0));
 });
+
+function autoRange(pixels:number[]){
+  const mean=pixels.reduce((sum,v)=>sum+v,0)/pixels.length;
+  const std=Math.sqrt(pixels.reduce((sum,v)=>sum+(v-mean)**2,0)/pixels.length);
+  return {lower:Math.max(0,mean-3*std),upper:mean+3*std};
+}

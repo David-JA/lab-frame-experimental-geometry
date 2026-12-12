@@ -8,7 +8,8 @@ for(const first of ['gaussian_3d','uniform_sphere_3d']){
     const before=await snapshot();
     await expect(select).toHaveValue('gaussian_3d');
     expect(await select.locator('option').evaluateAll(opts=>opts.map(o=>(o as HTMLOptionElement).value))).toEqual(['gaussian_3d','uniform_sphere_3d']);
-    expect(before.diffraction.intensity_model).toMatchObject({kind:'gaussian_3d',sigma_g_invA:.02,gray_max:.12});
+    expect(before.diffraction.intensity_model).toMatchObject({kind:'gaussian_3d',sigma_g_invA:.02});
+    expect(before.diffraction.intensity_model.gray_max).toBeUndefined();
     const visibleFrame=async()=>{
       await expect(panel).toHaveAttribute('data-integration','resolved');
       // Read the intensity raster alone. Labels and the direct-beam cross cannot pass this test.
@@ -18,7 +19,8 @@ for(const first of ['gaussian_3d','uniform_sphere_3d']){
         const ctx=canvas.getContext('2d')!;ctx.drawImage(image,0,0);
         return ctx.getImageData(0,0,image.width,image.height).data.reduce((m,x,i)=>i%4===0?Math.max(m,x):m,0);
       });
-      expect(peak).toBeGreaterThan(200);expect(peak).toBeLessThan(255);
+      await expect(page.locator('#dp-auto')).toHaveAttribute('aria-pressed','true');
+      expect(peak).toBe(255);
       await expect(panel.locator('.diffraction-hkl-label')).toHaveCount(8);
     };
     if(first==='uniform_sphere_3d')await select.selectOption(first);
@@ -28,7 +30,9 @@ for(const first of ['gaussian_3d','uniform_sphere_3d']){
     await page.locator('#dp-spots').selectOption('2,0,0');await page.locator('#dp-lock').click();
     await expect(page.locator('#dp-region')).toHaveAttribute('data-state','resolved');
     const local=await page.locator('#dp-region').evaluate(el=>JSON.parse(el.dataset.result!));
-    expect(local.sum).toBeGreaterThan(0);expect(Math.max(...local.reflections.map((r:{peak:number})=>r.peak))/local.gray).toBeGreaterThan(.75);
+    expect(local.sum).toBeGreaterThan(0);
+    // A nearly uniform disk can have mean + 3σ above its brightest sample.
+    expect(Math.max(...local.reflections.map((r:{peak:number})=>r.peak))/local.gray).toBeGreaterThan(.6);
     const localGray=page.locator('#dp-lock-gray');
     await localGray.fill('12');await localGray.press('Tab');
     await page.locator('#dp-lock').click();
@@ -41,10 +45,11 @@ for(const first of ['gaussian_3d','uniform_sphere_3d']){
     expect(Number(await localGray.inputValue())).toBeLessThan(.01);
     await select.selectOption(first);
     await expect(localGray).toHaveValue('12');
-    await expect(width).toHaveValue(changed);await expect(page.locator('#dp-gray-max')).toHaveValue('12');
+    await expect(width).toHaveValue(changed);expect((await snapshot()).diffraction.intensity_model.gray_max).toBe(12);
     await page.locator('#dp-display-threshold').fill('50');await page.locator('#dp-display-threshold').press('Tab');
     await page.locator('#dp-width-default').click();
-    await expect(localGray).toHaveValue(String(local.gray));
+    await expect(page.locator('#dp-region')).toHaveAttribute('data-state','resolved');
+    expect(Number(await localGray.inputValue())).toBeCloseTo(local.gray,7);
     await page.locator('#dp-lock').click();await visibleFrame();
     await expect(page.locator('#dp-display-threshold')).toHaveValue('0');
     await page.locator('#dp-reset').click();await visibleFrame();

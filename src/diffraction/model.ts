@@ -19,6 +19,9 @@ export function effectiveDiffraction(c:SceneConfig):DiffractionSettings|undefine
 export function validateDiffraction(c: SceneConfig) {
   const p=c.diffraction;if(!p)return;
   const fail=(message:string)=>{throw new SceneError('INVALID_DIFFRACTION','/diffraction',message);};
+  const im=p.intensity_model;
+  if(im?.gray_min!==undefined&&(im.gray_max===undefined||im.gray_min>=im.gray_max))
+    fail('灰度下限需要配合更大的灰度上限使用。');
   const s=c.devices.devices.find(d=>d.id===p.sample_id&&d.crystal),d=c.devices.devices.find(d=>d.id===p.detector_id&&d.detector);
   if(!s||!d)fail('衍射预览需要有效的样品和探测器 ID。');
   if(p.reflection_model==='fcc'&&!isCubic(s!.crystal!.cell))fail('FCC 预览需要立方晶胞；请先改用简单点阵，或设置立方晶格。');

@@ -22,6 +22,9 @@ test('envelope, saved scene, hand-computed axes, nominal detector and CLI query'
   near(a.direct.u,52.5);near(a.direct.v,37.5);near(a.panel.center[0],-.3);near(a.panel.center[1],1379.6);
   near(a.source_normal_distance_mm,1250);assert.deepEqual(a.panel.normal,[0,0,1]);
   assert.equal(read(path('cyl/manifest.json')).nominal.distance_mm,1200);
+  assert.equal(a.illumination.status,'lit');
+  const s=run(['inspect',c,input('s',{transform:{from:'S',to:'LAB'}})]).summary.transform.matrix;
+  [2,6,10].forEach((j,i)=>near(s[j],[0,1,0][i]));
 });
 test('edit orientation without moving the sample, compensator limits and legacy roundtrip',()=>{
   const edit=(id,change,src=base)=>run(['edit',src,input(id,change),'--out',path(id)]).summary;
@@ -50,4 +53,34 @@ test('check requests against published schemas, preserve inputs and outputs',()=
   run(['create','examples/cli/plate.json','--out',path('base')],2);
   run(['create','examples/cli/plate.json','--out',path('foo')+'/../illegal'],2);
   assert.equal(readFileSync(base,'utf8'),before);
+});
+test('default lab start, ray origin, unresolved light and deliberate disjoint edit',()=>{
+  const cyl=read('examples/cli/cylinder.json');
+  const offset={joints:{'xy.x':{unit:'mm',value:3}}};
+  for(const [i,body] of [
+    {...cyl,panel:{...cyl.panel,reference_mm:[0,1380,-1300]}},
+    {...cyl,sample_shape:{kind:'box',size_mm:[1,10,10]}},{...cyl,...offset},
+    {...cyl,support:undefined,sample_shape:{kind:'cylinder',size_mm:[.0001,.0001,.01]}}
+  ].entries()){
+    run(['create',input('case'+i,body),'--out',path('reject')],i===3?3:2);
+    assert.ok(!existsSync(path('reject')));
+  }
+  const tiny=read(base);
+  tiny.diffraction.sample_shape={kind:'cylinder',size_mm:[.0001,.0001,.01]};
+  const {api_version,...snapshot}=tiny;
+  const file=input('tiny',{...snapshot,api_version:undefined});
+  run(['inspect',file],3);
+  const cylinder=create('off-base','examples/cli/cylinder.json');
+  assert.equal(run(['edit',cylinder,input('offset',offset),'--out',path('off')]).summary.geometry.active.illumination.status,'outside');
+});
+test('known positive rotation and unequal lattice scales',()=>{
+  const crystal={id:'sample',cell:{a:2,b:4,c:3,alpha_deg:90,beta_deg:90,gamma_deg:90}};
+  run(['edit',base,input('lattice',{crystal,diffraction:{reflection_model:'primitive'},
+    joints:{'rotary.phi':{unit:'deg',value:90}}}),'--out',path('noncubic')]);
+  for(const type of ['direct','reciprocal']){
+    const query={transform:{from:'S',to:'LAB'},direction:{id:'sample',frame:'C',indices:[1,1,0],type}};
+    const r=run(['inspect',path('noncubic/scene.json'),input(type,query)]).summary;
+    near(r.transform.matrix[8],-1);near(r.transform.matrix[0],0);
+    near(r.direction.vector[0],(type==='direct'?1:2)/Math.sqrt(5));
+  }
 });

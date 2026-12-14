@@ -20,6 +20,8 @@ python examples/cli/inspect_scene.py run/fit/scene.json
 
 [编辑文件](../examples/cli/candidate.json)中的关节值为绝对读数，取向为晶体系到机械样品系的单位四元数 xyzw。可同时提供晶胞、衍射设置、样品形状或支架绝对位置。换样后查看 `compensation` 和 `geometry.active.beam_offset_mm`，不要同时指定自动补偿轴。改动通过整体验证后才写入新 scene.json。网页在「配置」里直接载入这个文件。
 
+实验室预设要求创建时圆柱对中或平板正入射且受照。用 `edit` 探索其他姿态，包括失照。名义面板与四月面板沿用同一默认实验室晶胞，也可显式设置材料。
+
 stdout 是单个 UTF-8 JSON。用 `schema` 的 `summary.requests` 和 `summary.response` 取 API 1 请求及响应 Schema。配置格式见[场景 Schema](../schema/setup.schema.json)。退出 0 时检查完成状态与清单。退出 2 检查输入字段，3 表示计算未解析，4 检查读写、依赖或运行异常。只读命令不建目录。任何目录缺少有效 `manifest.json` 都不可视为完整交付。
 
 本地验证用 `npm run test:cli`，安装 Edge 的机器再运行 `npm run test:e2e -- tests/browser/cli.spec.ts` 验证网页往返。

@@ -1,4 +1,4 @@
-import { mkdirSync, lstatSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, lstatSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join, parse, resolve } from 'node:path';
 import Ajv, { type AnySchema } from 'ajv';
 import { SceneError } from '../core/types';
@@ -62,8 +62,8 @@ export class Output {
     const parts=full.slice(base.length).split(/[\\/]/);
     for(const part of parts.slice(0,-1)){
       dir=join(dir,part);
-      const entry=lstatSync(dir,{throwIfNoEntry:false});
-      if(entry)check(entry.isDirectory()&&!entry.isSymbolicLink(),'--out','Expected an ordinary directory');
+      const entry=statSync(dir,{throwIfNoEntry:false});
+      if(entry)check(entry.isDirectory(),'--out','Expected a directory');
       else mkdirSync(dir);
     }
     check(!lstatSync(full,{throwIfNoEntry:false}),'--out','Destination already exists','OUTPUT_EXISTS');

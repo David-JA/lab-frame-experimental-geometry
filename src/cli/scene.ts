@@ -3,9 +3,9 @@ import {lab_height_config,labAssembly,example_config} from '../example';
 import {load_scene,detectorSupport,withDetectorSupport,withDetectorSupportPosition,compare_states, type SceneConfig,type Vec3,type Quat,type Cell,type DiffractionSettings} from '../core';
 import {cross,dot,sub,norm,direction} from '../core/math';
 import {detectorPanel,projectRay,defaultDiffraction,effectiveDiffraction,DiffractionModel} from '../diffraction/model';
-import {withSampleShape} from '../diffraction/presets';
+import {withDefaultDiffractionParameters,withSampleShape} from '../diffraction/presets';
 import type {Compensation} from '../diffraction/sample-mount';
-import {check,request,tuple,integer,name,obj,number,positive,size} from './protocol';
+import {check,request,tuple,integer,name,obj,number,positive,size,Incomplete} from './protocol';
 
 const {sample_shape,energy_keV,beam_size_mm,hkl_limit,reflection_model,spot_diameter_invA,intensity_model}=setup.properties.diffraction.properties;
 const changes={
@@ -52,7 +52,7 @@ function nominal(base:SceneConfig,p:Nominal) {
   const c=withDetectorSupportPosition(base,d.id,{x_mm:x,z_mm:z+p.distance_mm});
   const frame=c.assembly.frames.find(f=>f.id===c.devices.devices.find(a=>a.id===d.id)!.output_frame)!;
   frame.mount={quaternion_xyzw:[0,0,0,1],position_mm:[((nu-1)/2-u)*pu,(v-(nv-1)/2)*pv,0]};
-  const actual=detectorPanel(load_scene(c),d.id),hit=projectRay(actual,p.reference_mm,beam.direction);
+  const actual=detectorPanel(load_scene(c),d.id),hit=projectRay(actual,beam.point_mm,beam.direction);
   check(hit&&Math.hypot(hit.u-u,hit.v-v)<1e-7&&Math.abs(actual.center[2]-z-p.distance_mm)<1e-8,
     '/panel','Panel geometry cannot reproduce the requested beam centre and distance');
   return c;
@@ -60,7 +60,7 @@ function nominal(base:SceneConfig,p:Nominal) {
 
 export function edit(old:SceneConfig|undefined,r:Changes){
   check(!(r.panel&&r.support),'/support','Set support separately after nominal construction');
-  const base=old??(r.preset==='synthetic'?example_config():r.panel?labAssembly():lab_height_config());
+  const base=old??(r.preset==='synthetic'?example_config():r.panel?withDefaultDiffractionParameters(labAssembly()):lab_height_config());
   let c=r.panel?nominal(base,r.panel):structuredClone(base);
   const compensation:Compensation[]=[];
   if(r.crystal){
@@ -90,6 +90,11 @@ export function edit(old:SceneConfig|undefined,r:Changes){
   if(r.support)c=withDetectorSupportPosition(c,r.support.id,r.support);
   if(r.sample_shape)c=withSampleShape(c,r.sample_shape,compensation);
   const geometry=inspect(c,{});
+  const a=geometry.active;
+  if(r.preset==='lab'&&a){
+    check(a.illumination.status==='lit'&&(a.shape.kind==='box'?a.normal_incidence:a.beam_offset_mm<1e-8),
+      '/sample_shape','Lab start requires a lit, face-on plate or a centred cylinder. Use edit for other poses.');
+  }
   const added=r.support&&old&&!detectorSupport(old,r.support.id);
   const comparable=added?withDetectorSupport(old,r.support!.id):old;
   const changes=comparable?{...compare_states(comparable,c),added_support:added?r.support:undefined}:undefined;
@@ -103,6 +108,7 @@ export function inspect(c:SceneConfig,r:Query){
     const support=detectorSupport(c,a.detector_id);
     // Same adaptive illumination as forward frames, without integrating reflections.
     const light=new DiffractionModel().compute(scene,a,{hkls:[]}).illumination;
+    if(light.status==='unresolved')throw new Incomplete({illumination:light});
     const center=scene.get_sample_point(a.sample_id,'center').position;
     const offset=sub(center,beam.point_mm);
     const shape=a.sample_shape;

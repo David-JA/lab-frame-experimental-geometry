@@ -41,6 +41,10 @@ npm run dev
 
 开发服务绑定本机，通常为 <http://127.0.0.1:5173/>。场景配置和图像计算在浏览器内完成，公式排版按需从 jsDelivr 加载 KaTeX。测试、构建与 Pages 发布方式见[维护说明](./docs/project_memory.md#验证和发布入口)。
 
+## 终端与脚本
+
+用 Node.js 在服务器上创建场景、编辑装夹和检查几何。见[命令行说明与 Python 示例](./docs/cli.md)。CLI 单独构建，网页可直接读取它保存的场景。
+
 ## 反馈
 
 欢迎在[公开试用与反馈 #1](https://github.com/David-JA/lab-frame-experimental-geometry/issues/1)讨论使用体验，或[提交问题](https://github.com/David-JA/lab-frame-experimental-geometry/issues/new/choose)。请说明现象、预期和复现步骤。尺寸请注明单位和参考面，图像问题请附采样状态与灰度设置。公开上传前请检查配置和截图中是否含有不宜公开的信息。

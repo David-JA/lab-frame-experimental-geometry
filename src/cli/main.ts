@@ -1,0 +1,43 @@
+import {load_scene,SceneError} from '../core';
+import {check,header,Incomplete,json,Output,read,response,validate} from './protocol';
+import {edit,inspect,sceneSchemas,type Changes,type Query} from './scene';
+
+const schemas={...sceneSchemas};
+const commands=Object.keys(schemas);
+const [command='--help',...args]=process.argv.slice(2);
+function dispatch(){
+  if(['--help','--version','schema'].includes(command)){
+    check(!args.length,'argv','Unexpected argument');
+    if(command==='schema')return {requests:schemas,response};
+    return command==='--version'?header:{commands,usage:[
+      'create request.json --out NEW_DIR','edit scene.json request.json --out NEW_DIR',
+      'inspect scene.json [query.json]','schema | --version | --help'
+    ]};
+  }
+  check(Object.hasOwn(schemas,command),'command','Unknown command','UNKNOWN_COMMAND');
+  const writing=command!=='inspect';
+  const count=command==='create'?1:2;
+  check(writing?args.length===count+2&&args[count]==='--out'&&args[count+1].trim():args.length===1||args.length===2,
+    'argv','See --help for command arguments');
+  const data=args[count-1]?read(args[count-1]):{api_version:1};
+  const schema=schemas[command as keyof typeof schemas];
+  const scene=command==='create'?undefined:load_scene(read(args[0])).save_state();
+  if(command==='inspect')return inspect(scene!,validate<Query>(schema,data));
+  const result=edit(scene,validate<Changes>(schema,data));
+  const out=new Output(args[count+1]);
+  out.write('scene.json',json(result.c));
+  out.finish(command,result.summary);
+  return result.summary;
+}
+try {
+  const summary=dispatch();
+  const manifest=commands.includes(command)&&command!=='inspect'?'manifest.json':undefined;
+  process.stdout.write(json({...header,command,status:'complete',summary,manifest}));
+} catch(e){
+  const unresolved=e instanceof Incomplete,invalid=e instanceof SceneError;
+  const error=invalid?e.toJSON():{
+    code:unresolved?'UNRESOLVED':'RUNTIME_ERROR',path:'',message:e instanceof Error?e.message:String(e),
+    frame_id:unresolved?e.frame_id:undefined};
+  process.exitCode=invalid?2:unresolved?3:4;
+  process.stdout.write(json({...header,command:command||'unknown',status:'error',error,summary:unresolved?e.details:{}}));
+}

@@ -1,0 +1,5 @@
+{
+  "api_version": 1, "preset": "lab",
+  "sample_shape": {"kind": "box", "size_mm": [10, 1, 10]},
+  "diffraction": {"intensity_model": {"kind": "gaussian_3d", "sigma_g_invA": 0.0004}}
+}

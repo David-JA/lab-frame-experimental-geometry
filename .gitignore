@@ -1,5 +1,7 @@
 node_modules/
 dist/
+build-cli/
+/run/
 artifacts/
 playwright-report/
 test-results/

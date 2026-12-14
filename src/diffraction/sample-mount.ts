@@ -13,7 +13,8 @@ function bottomInSample(sample:Device,p?:DiffractionSettings):number {
 }
 
 /** Change the actual mount and preserve the previous center as far as the declared travel allows. */
-export function adjustSampleMount(c:SceneConfig,previous?:DiffractionSettings):void {
+export interface Compensation { axis:string; requested_mm:number; applied_mm:number; limited:boolean }
+export function adjustSampleMount(c:SceneConfig,previous?:DiffractionSettings,report?:Compensation[]):void {
   const mount=c.assembly.sample_mount,current=c.diffraction;
   if(!mount||!current)return;
   const scene=load_scene(c),frames=c.assembly.frames,devices=c.devices.devices;
@@ -37,6 +38,7 @@ export function adjustSampleMount(c:SceneConfig,previous?:DiffractionSettings):v
   const requestedZ=oldZ-dot(shiftLab,zAxisLab);
   const newZ=bounds?clamp(requestedZ,...bounds):requestedZ;
   c.experiment_state.joints[joint]=newZ;
+  report?.push({axis:joint,requested_mm:requestedZ,applied_mm:newZ,limited:newZ!==requestedZ});
 
   const remainingY=shiftLab[1]+(newZ-oldZ)*zAxisLab[1];
   if(Math.abs(remainingY)<1e-9)return;
@@ -44,5 +46,7 @@ export function adjustSampleMount(c:SceneConfig,previous?:DiffractionSettings):v
   const rotaryFrame=frames.find(f=>f.id===rotary.output_frame)!;
   const {base_mount_y_mm,travel_mm}=rotary.elevation!;
   const oldRise=rotaryFrame.mount.position_mm[1]-base_mount_y_mm;
-  setRotaryElevation(c,rotary.id,clamp(oldRise-remainingY,0,travel_mm));
+  const requested=oldRise-remainingY, applied=clamp(requested,0,travel_mm);
+  setRotaryElevation(c,rotary.id,applied);
+  report?.push({axis:rotary.id+'.elevation',requested_mm:requested,applied_mm:applied,limited:requested!==applied});
 }

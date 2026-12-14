@@ -1,0 +1,5 @@
+{
+  "api_version": 1,
+  "joints": {"rotary.phi": {"value": 0, "unit": "deg"}},
+  "crystal": {"id": "sample", "orientation_quaternion_xyzw": [0,0,0,1]}
+}

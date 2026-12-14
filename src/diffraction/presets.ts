@@ -4,7 +4,7 @@ import { clone } from '../core/types';
 import { add, sub, dot, cross, direction, point, inverseRigid, multiply, translation, fromQuat, toQuat, scale, unit } from '../core/math';
 import { defaultDiffraction, detectorPanel, effectiveDiffraction } from './model';
 import { detectorSupport, withDetectorSupport } from '../core/detector-support';
-import { adjustSampleMount } from './sample-mount';
+import { adjustSampleMount, type Compensation } from './sample-mount';
 
 // Display examples for the initial LAB pose, not measured peak widths.
 // No explicit limits means automatic contrast in the web preview.
@@ -62,11 +62,11 @@ export function withDefaultDiffractionParameters(input:SceneConfig,sampleId?:str
   adjustSampleMount(c,effectiveDiffraction(input));
   return load_scene(c).save_state();
 }
-export function withSampleShape(input:SceneConfig,shape:DiffractionSettings['sample_shape']):SceneConfig {
+export function withSampleShape(input:SceneConfig,shape:DiffractionSettings['sample_shape'],report?:Compensation[]):SceneConfig {
   const c=clone(input),previous=effectiveDiffraction(input),settings=effectiveDiffraction(c);
   if(!settings)throw new Error('请先选择一个样品和探测器。');
   c.diffraction={...settings,sample_shape:clone(shape)};
-  adjustSampleMount(c,previous);
+  adjustSampleMount(c,previous,report);
   return load_scene(c).save_state();
 }
 export function withAprilParameters(input:SceneConfig,sampleId?:string,detectorId?:string):SceneConfig {

@@ -2,7 +2,8 @@ import {load_scene,SceneError} from '../core';
 import {check,header,Incomplete,json,Output,read,response,validate} from './protocol';
 import {edit,inspect,sceneSchemas,type Changes,type Query} from './scene';
 
-const schemas={...sceneSchemas};
+import {scanSchemas,scan,type Plan} from './scan';
+const schemas={...sceneSchemas,...scanSchemas};
 const commands=Object.keys(schemas);
 const [command='--help',...args]=process.argv.slice(2);
 function dispatch(){
@@ -11,7 +12,7 @@ function dispatch(){
     if(command==='schema')return {requests:schemas,response};
     return command==='--version'?header:{commands,usage:[
       'create request.json --out NEW_DIR','edit scene.json request.json --out NEW_DIR',
-      'inspect scene.json [query.json]','schema | --version | --help'
+      'inspect scene.json [query.json]','predict | scan scene.json poses.json --out NEW_DIR','schema | --version | --help'
     ]};
   }
   check(Object.hasOwn(schemas,command),'command','Unknown command','UNKNOWN_COMMAND');
@@ -23,6 +24,7 @@ function dispatch(){
   const schema=schemas[command as keyof typeof schemas];
   const scene=command==='create'?undefined:load_scene(read(args[0])).save_state();
   if(command==='inspect')return inspect(scene!,validate<Query>(schema,data));
+  if(command==='scan'||command==='predict')return scan(command,scene!,validate<Plan>(schema,data),args[count+1]);
   const result=edit(scene,validate<Changes>(schema,data));
   const out=new Output(args[count+1]);
   out.write('scene.json',json(result.c));

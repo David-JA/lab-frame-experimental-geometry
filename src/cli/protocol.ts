@@ -1,5 +1,6 @@
 import { mkdirSync, lstatSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join, parse, resolve } from 'node:path';
+import { closeSync,openSync,writeSync } from 'node:fs';
 import Ajv, { type AnySchema } from 'ajv';
 import { SceneError } from '../core/types';
 
@@ -78,5 +79,21 @@ export class Output {
     const tmp=join(this.root,'manifest.tmp');
     writeFileSync(tmp,json({...header,command,status:'complete',files:this.files,...summary}),{flag:'wx'});
     renameSync(tmp,join(this.root,'manifest.json'));
+  }
+  chunks(path:string,blocks:Iterable<Uint8Array>,bytes:number){
+    check(/^[a-z0-9-]+\.f64$/.test(path),'file','Invalid frame name');
+    const fd=openSync(join(this.root,path),'wx');
+    let total=0;
+    try{
+      for(const b of blocks){
+        for(let offset=0;offset<b.length;){
+          const n=writeSync(fd,b,offset,b.length-offset);
+          if(!n)throw new Error('Short write');
+          total+=n; offset+=n;
+        }
+      }
+      if(total!==bytes)throw new Error('Incorrect frame length');
+    } finally {closeSync(fd);}
+    this.files.push({path,bytes});
   }
 }

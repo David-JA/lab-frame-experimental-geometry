@@ -1,0 +1,26 @@
+{
+  "api_version": 1,
+  "axis": "rotary.phi",
+  "psi0_deg": 17,
+  "sign": 1,
+  "source": "simulated",
+  "poses": [
+    {
+      "id": "b",
+      "delta_deg": 2.02
+    }
+  ],
+  "hkls": [
+    [
+      2,
+      0,
+      0
+    ]
+  ],
+  "raw_roi": {
+    "u0": 2920,
+    "v0": 2050,
+    "width": 64,
+    "height": 64
+  }
+}

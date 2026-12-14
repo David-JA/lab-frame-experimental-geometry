@@ -27,3 +27,16 @@ stdout 是单个 UTF-8 JSON。用 `schema` 的 `summary.requests` 和 `summary.r
 照明未解析时，查询退出 3，仍在 summary 保留可用的几何与诊断。如果只需检查坐标或保存场景，给 `inspect` 或 `edit` 请求加 `"geometry_only": true` 跳过照明。此时照明与受照距离为 null。此选项不用于创建默认装夹或计算衍射。
 
 本地验证用 `npm run test:cli`，安装 Edge 的机器再运行 `npm run test:e2e -- tests/browser/cli.spec.ts` 验证网页往返。
+
+## 预测单帧与计算固定序列
+
+```sh
+node build-cli/labgeo.mjs predict run/fit/scene.json examples/cli/one.json --out run/prediction
+node build-cli/labgeo.mjs scan run/fit/scene.json examples/cli/poses.json --out run/scan
+python examples/cli/read_frames.py run/scan/manifest.json
+node examples/cli/benchmark.mjs run/bench
+```
+
+[三帧请求](../examples/cli/poses.json)计算同一反射的 64 × 64 原始像素。中帧相对像素和约 997.14，两侧约 355.30 和 334.51。场景中需显式选择三维强度模型。此结果只用于合成回归。删去 `hkls` 才会按场景点阵和指标上限完整枚举。删去 `raw_roi` 计算整板，4288² 时每帧约 140 MiB。每帧独立从场景关节值 q₀ 出发，机械角 q = q₀ + sign × (ψ − ψ₀)。整批统一给 `psi_deg` 或 `delta_deg`，顺序不排序，允许同角复测，ID 必须唯一。可选 `budget.maxPixels` 与 `budget.maxEvaluations` 设置单帧积分预算。
+
+从清单查帧 ID 和文件。私有报告逐 HKL 记录射线中心、信号、误差和状态。中心出板仍可能有信号，反之亦然。零信号、未枚举、失照、停止后未计算分别用 zero、not_enumerated、outside、not_computed。未解析帧停止整批，按错误回包定位。每帧 .f64 为小端 Float64 相对强度，v 行向下、u 列向右，整数为像素中心。局部原点取清单 grid.roi 的 u0、v0。用[标准库示例](../examples/cli/read_frames.py)逐行读回。清单与逐帧报告含私有输入，不能直接发给解题者。

@@ -50,6 +50,9 @@ test('failure is not an empty image, even after a complete frame',()=>{
 });
 test('finite failure envelope for pixel integration and reciprocal overflow',()=>{
   const one=read('examples/cli/one.json');
+  const limit=scan('tail-budget',{...one,budget:{maxPixels:1}},base,'predict',3).diagnostics.reflections[0];
+  assert.ok(Math.abs(limit.tail_bound-1.2630690939663723e-11)<1e-19);
+  assert.equal(limit.received_fraction_estimate,null);
   for(const maxEvaluations of [1,12]){
     const folder='limit'+maxEvaluations;
     const err=run(['predict',base,input(folder,{...one,budget:{maxEvaluations}}),'--out',path(folder)],3);

@@ -88,7 +88,8 @@ export function scan(command:string,c:SceneConfig,r:Plan,dest:string){
       const {tile,...detail}=image;
       const status=image.status==='unresolved'?'unresolved':image.pixel_sum===0?'zero':'signal';
       if(status==='unresolved')return {...detail,center,status,pixel_sum:null,
-        received_fraction_estimate:null,estimated_quadrature_error:null,tail_bound:null};
+        received_fraction_estimate:null,estimated_quadrature_error:null,
+        tail_bound:image.density.kind==='uniform_sphere_3d'||image.cutoff_sigma!==null?image.tail_bound:null};
       return {...detail,center,status};
     });
     const detail={...pose,illumination,integration_status,source_normal_distance_mm,panel,direct,

@@ -53,6 +53,7 @@ npm run dev
 |---|---|
 | [使用说明](./docs/usage.md) · [更新日志](./CHANGELOG.md) | 日常操作、配置兼容性与版本变化 |
 | [项目维护记忆](./docs/project_memory.md) | 模块入口、坐标约定、验证与发布 |
+| [终端与 Agent 接口 Spec](./discuss/20261214_headless_workbench_spec.md) | 实施前设计，含无浏览器计算、原始像素、坐标图和三维截图的分阶段验收 |
 | [装调与照明观察](./docs/archive/20261212_instrument_workbench_spec.md) | 取景、装置外观、照明积分与性能对照 |
 | [衍射预览设计](./docs/archive/20261212_progressive_gaussian_preview_spec.md) · [验证记录](./docs/validation/gaussian-preview/README.md#统一衍射图与锁定区域) | 渐进采样、区域积分、操作时序和灰度 |
 | [三维反射斑前向模型](./docs/archive/20261113_issue3_reciprocal_spot_forward_spec.md) · [数值核验](./docs/validation/issue3-forward/README.md) | 三维倒易斑、Ewald 球面与原始像素积分 |

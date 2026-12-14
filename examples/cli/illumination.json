@@ -1,0 +1,8 @@
+{
+  "api_version": 1,
+  "camera": "illumination",
+  "width": 960,
+  "height": 640,
+  "pixel_ratio": 1,
+  "layers": "off"
+}

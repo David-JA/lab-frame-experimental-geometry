@@ -5,7 +5,8 @@ import {edit,inspect,sceneSchemas,type Changes,type Query} from './scene';
 import {scanSchemas,scan,type Plan} from './scan';
 import {observations,exportSchema,detectorImage,detectorSchema,type DetectorRequest} from './observations';
 import {drawAxes,axesSchema,type AxesRequest} from './axes';
-const schemas={...sceneSchemas,...scanSchemas,'export-observations':exportSchema,render:{oneOf:[axesSchema,detectorSchema]}};
+import {screenshot,shotSchema} from './screenshot';
+const schemas={...sceneSchemas,...scanSchemas,'export-observations':exportSchema,render:{oneOf:[axesSchema,detectorSchema]},screenshot:shotSchema};
 const commands=Object.keys(schemas);
 const [command='--help',...args]=process.argv.slice(2);
 function dispatch(){
@@ -16,6 +17,7 @@ function dispatch(){
       'create request.json --out NEW_DIR','edit scene.json request.json --out NEW_DIR',
       'inspect scene.json [query.json]','predict | scan scene.json poses.json --out NEW_DIR',
       'render scene.json | manifest.json view.json --out NEW_DIR',
+      'screenshot scene.json camera.json --out NEW_DIR',
       'export-observations manifest.json public.json --out NEW_DIR','schema | --version | --help'
     ]};
   }
@@ -36,6 +38,7 @@ function dispatch(){
       :detectorImage(args[0],r as DetectorRequest,args[3]);
   }
   const scene=command==='create'?undefined:load_scene(read(args[0])).save_state();
+  if(command==='screenshot')return screenshot(scene!,data,args[3]);
   if(command==='inspect')return inspect(scene!,validate<Query>(schema,data));
   if(command==='scan'||command==='predict')return scan(command,scene!,validate<Plan>(schema,data),args[count+1]);
   const result=edit(scene,validate<Changes>(schema,data));
@@ -45,7 +48,7 @@ function dispatch(){
   return result.summary;
 }
 try {
-  const summary=dispatch();
+  const summary=await dispatch();
   const manifest=commands.includes(command)&&command!=='inspect'?'manifest.json':undefined;
   process.stdout.write(json({...header,command,status:'complete',summary,manifest}));
 } catch(e){

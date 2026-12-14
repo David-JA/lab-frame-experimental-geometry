@@ -590,6 +590,7 @@ export class GeometryViewer {
     this.#labels.set(this.#labelEntries,geometry.revision,{diagnostics:diagnostics&&diagnosticPreset==='all'});this.#labels.render(this.camera);
     this.#revision=geometry.revision;
   }
+  get renderPending(){return this.#frame!==undefined;}
   diagnostics(){
     const sample=this.#bodies.find(b=>b.id===this.#diffraction?.sample_id)?.mesh;
     const rendered_sample=sample&&{

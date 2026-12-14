@@ -69,3 +69,29 @@ node build-cli/labgeo.mjs scan run/approx/scene.json examples/cli/full-poses.jso
 先约定角窗、可见区域和公开条件。[示例扫描](../examples/cli/full-poses.json)保留所有枚举反射在矩形内的贡献。导出程序只给叠加像素、解码信息、中性编号和外部角度。另行提供允许的材料、装夹与机位先验。只分发新目录，保留私有输入、诊断与留出数据。不要把日志、命令或父目录一起交给做题者。
 
 后两条命令用[独立近似面板](../examples/cli/nominal.json)预测相同角度和区域。自动测试还会在限制文件访问的独立进程中从观测索引重建请求，验证私有场景读取被拒。公开预设可重建已知四月标定，故此例只验证交接流程。真正盲测须在下游另选不公开真值，隔离执行身份、可读目录、服务与历史记录。
+
+## 从服务器截取三维视图
+
+只有 `screenshot` 使用 Playwright 和浏览器。保留构建生成的同版 `viewer.js`、`labgeo.mjs` 和 npm 依赖。Windows 使用已装的 Edge 和微软雅黑。Linux 需要 Chromium 运行库、fontconfig 与 Noto Sans CJK SC 或思源黑体简体版。可在独立目录安装对应的 Chromium headless shell。只做计算时可单独复制 `labgeo.mjs`，正交图仍需要中文字体。
+
+```sh
+# Linux，已有对应版本可跳过安装。后续调用沿用同一个 PLAYWRIGHT_BROWSERS_PATH。
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/artifacts/browsers"
+./node_modules/.bin/playwright install --only-shell chromium
+
+# 沿用开头创建的两份装夹
+node build-cli/labgeo.mjs screenshot run/base/scene.json examples/cli/apparatus.json --out run/apparatus
+node build-cli/labgeo.mjs screenshot run/base/scene.json examples/cli/illumination.json --out run/light
+node build-cli/labgeo.mjs screenshot run/cyl/scene.json examples/cli/macro.json --out run/macro
+node build-cli/labgeo.mjs screenshot run/base/scene.json examples/cli/camera.json --out run/custom
+```
+
+用网页「配置」载入输出的 `scene.json`，选择相同设备、诊断图层和相机预设可复查。截图只包含三维视口、LAB 方位和目标深度标尺。衍射图另用 `render` 读取数值帧。不要把包含完整场景的截图目录当作公开观测包。
+
+| 字段 | 如何设置 |
+|---|---|
+| `camera` | 网页预设 `all`、`apparatus`、`sample`、`illumination` 或 `macro`。也可[明确指定相机](../examples/cli/camera.json)的 LAB 位置和注视点，单位 mm，使用全景图层、LAB +Y 向上、42° 垂直视场。视向不能平行 Y，目标距离在 (1, 10000) mm 内。 |
+| `layers` | `off` 关闭坐标诊断。其余按网页选择 `crystal`、`lattice`、`devices` 或 `all`，仍受场景 display 开关限制。可用 `selected_device_id` 选择设备。 |
+| `width`、`height`、`pixel_ratio` | CSS 宽 480–2560、高 320–1600，比例 1 或 2。输出宽高各乘该比例。标尺随相机变化，只在目标深度成立。 |
+
+读取完成清单的 `view` 核对实际相机、图层、样品、标尺和就绪信息。`scene_sha256` 对随附的场景文件字节计算。一次调用使用独立空白页，拒绝网络请求，等待字体和渲染队列完成并核验 WebGL 像素。启动限时 20 秒，取景限时 30 秒。运行依赖缺失、空画布或渲染异常退出 4，无完成清单。

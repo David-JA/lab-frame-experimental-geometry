@@ -11,7 +11,7 @@ catch { /* exported tree without Git */ }
 export default defineConfig({
   publicDir:false,
   define:{ __LABGEO_BUILD__: JSON.stringify(pkg.version+'+'+revision) },
-  ssr:{noExternal:true},
+  ssr:{noExternal:true,external:['playwright']},
   build:{
     ssr:'src/cli/main.ts', target:'node24', outDir:'build-cli',
     rollupOptions:{output:{entryFileNames:'labgeo.mjs'}}

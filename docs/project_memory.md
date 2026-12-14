@@ -6,6 +6,7 @@
 
 | 入口 | 职责 |
 |---|---|
+| [终端入口](../src/cli/main.ts) · [命令与样例](./cli.md) · [复算](./validation/headless/README.md) | 独立构建 Node CLI，复用场景、前向积分与查看器。版本化请求、私有帧与公开观测分开维护，浏览器只在截图时加载 |
 | [src/core](../src/core/index.ts) | 场景加载、刚体运动、晶体方向及状态查询；不依赖 Three.js、DOM 或 WebGL |
 | [src/example.ts](../src/example.ts) | 在原合成示例基础上生成默认实验室高度配置 |
 | [合成示例](../examples/experimental-setup/) / [Schema](../schema/setup.schema.json) | 设备、装配、实验状态及输入结构 |
@@ -144,9 +145,13 @@ snapshot 保存设备、装配、关节、样品和原有三个 display 开关�
 npm test -- --run
 npm run typecheck
 npm run build
+npm run test:cli
+npm run test:screenshot
 npm run test:e2e
 npm run preview
 ```
+
+先运行 `test:cli` 生成 CLI 与视口构建，交互测试才会覆盖终端往返。截图用例需要[浏览器与字体](./cli.md#从服务器截取三维视图)。[终端 Spec](../discuss/20261214_headless_workbench_spec.md)列出科学与交接边界，验收结果见上表。完整扫描、校样与临时输出保留在忽略目录。
 
 [核心测试](../tests/core.test.ts)用独立数值例子核对运动学与晶体学；[展示测试](../tests/labels.test.ts)核对实际矩阵、几何接触、图层和标注；[运动时钟测试](../tests/motion.test.ts)核对速度积分、单轴互斥、限位和暂停；[衍射数值测试](../tests/diffraction.test.ts)核对激发、独立PONI和照明体对照；[预览调度测试](../tests/preview-refresh.test.ts)核对持续变动时采样和暂停/关闭行为；[工作台浏览器流程](../tests/browser/workflows.spec.ts)与[衍射浏览器流程](../tests/browser/diffraction.spec.ts)核对实际交互和窄屏。具体运行结果、人工拾取覆盖和接受边界见 [Spec 归档](./archive/README.md)和[衍射验证记录](./validation/gaussian-preview/README.md)，不复制测试计数、耗时、截图清单或逐轮review日志。公开Issue #3的[模型策略追加说明](https://github.com/David-JA/lab-frame-experimental-geometry/issues/3#issuecomment-6794866278)解释当前有限倒易球、权重与显示亮度的计算口径；仍是后续强度扩展的讨论入口。
 

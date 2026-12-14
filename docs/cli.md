@@ -40,3 +40,32 @@ node examples/cli/benchmark.mjs run/bench
 [三帧请求](../examples/cli/poses.json)计算同一反射的 64 × 64 原始像素。中帧相对像素和约 997.14，两侧约 355.30 和 334.51。场景中需显式选择三维强度模型。此结果只用于合成回归。删去 `hkls` 才会按场景点阵和指标上限完整枚举。删去 `raw_roi` 计算整板，4288² 时每帧约 140 MiB。每帧独立从场景关节值 q₀ 出发，机械角 q = q₀ + sign × (ψ − ψ₀)。整批统一给 `psi_deg` 或 `delta_deg`，顺序不排序，允许同角复测，ID 必须唯一。可选 `budget.maxPixels` 与 `budget.maxEvaluations` 设置单帧积分预算。
 
 从清单查帧 ID 和文件。私有报告逐 HKL 记录射线中心、信号、误差和状态。中心出板仍可能有信号，反之亦然。零信号、未枚举、失照、停止后未计算分别用 zero、not_enumerated、outside、not_computed。未解析帧停止整批，按错误回包定位。每帧 .f64 为小端 Float64 相对强度，v 行向下、u 列向右，整数为像素中心。局部原点取清单 grid.roi 的 u0、v0。用[标准库示例](../examples/cli/read_frames.py)逐行读回。清单与逐帧报告含私有输入，不能直接发给解题者。
+
+## 看方向和像素
+
+这些命令不启动浏览器。中文 SVG 在 Windows 检测 Microsoft YaHei，在 Linux 用 fontconfig 找 Noto Sans CJK SC 或思源黑体简体。查看 SVG 的机器也需要相应字体。
+
+```sh
+node build-cli/labgeo.mjs edit run/base/scene.json examples/cli/tilted.json --out run/tilt
+node build-cli/labgeo.mjs render run/tilt/scene.json examples/cli/axes.json --out run/view
+node build-cli/labgeo.mjs render run/cyl/scene.json examples/cli/cylinder-view.json --out run/cyl-view
+node build-cli/labgeo.mjs render run/scan/manifest.json examples/cli/detector.json --out run/image
+```
+
+[平板视图](../examples/cli/axes.json)在 ψ₀ 下画出一组假设取向，输入视向为从样品中心指向观察者的 LAB 向量。面视沿束观察，图上 LAB +X 向左。箭头按三维方向投影，正对观察者的轴用“出”标注。[圆柱视图](../examples/cli/cylinder-view.json)从 ψ₀ 偏移 12°，外部读数与机械轴反向。缺少 sign 只画机械转向，不能给 delta_deg。sample_reference 可取 normal_only、unmarked、assumed、marked，分别表示仅知平板法向、未标记、装夹假设、有实物标记。crystal_reference 用 candidate、known、simulated 区分取向来源。图中机械 S 不赋予实物未知的切边或周向零位。axes.json 列出同源矩阵、投影基和三维角。非正交晶胞的实际晶向看下方单位向量。
+
+[探测器视图](../examples/cli/detector.json)读取已完成 scan 或 predict 的帧 ID，逐像素映射为 8 位 PNG。示例固定灰度区间 [0,200]，不填则每帧单独拉伸，不能跨图比较亮度。保留清单中的尺度、原点和原始数组。
+
+## 分开出题与预测
+
+```sh
+node build-cli/labgeo.mjs scan run/base/scene.json examples/cli/full-poses.json --out run/full
+node build-cli/labgeo.mjs export-observations run/full/manifest.json examples/cli/public.json --out run/observations
+python examples/cli/read_frames.py run/observations/manifest.json
+node build-cli/labgeo.mjs create examples/cli/nominal.json --out run/approx
+node build-cli/labgeo.mjs scan run/approx/scene.json examples/cli/full-poses.json --out run/comparison
+```
+
+先约定角窗、可见区域和公开条件。[示例扫描](../examples/cli/full-poses.json)保留所有枚举反射在矩形内的贡献。导出程序只给叠加像素、解码信息、中性编号和外部角度。另行提供允许的材料、装夹与机位先验。只分发新目录，保留私有输入、诊断与留出数据。不要把日志、命令或父目录一起交给做题者。
+
+后两条命令用[独立近似面板](../examples/cli/nominal.json)预测相同角度和区域。自动测试还会在限制文件访问的独立进程中从观测索引重建请求，验证私有场景读取被拒。公开预设可重建已知四月标定，故此例只验证交接流程。真正盲测须在下游另选不公开真值，隔离执行身份、可读目录、服务与历史记录。

@@ -3,7 +3,9 @@ import {check,header,Incomplete,json,Output,read,response,validate} from './prot
 import {edit,inspect,sceneSchemas,type Changes,type Query} from './scene';
 
 import {scanSchemas,scan,type Plan} from './scan';
-const schemas={...sceneSchemas,...scanSchemas};
+import {observations,exportSchema,detectorImage,detectorSchema,type DetectorRequest} from './observations';
+import {drawAxes,axesSchema,type AxesRequest} from './axes';
+const schemas={...sceneSchemas,...scanSchemas,'export-observations':exportSchema,render:{oneOf:[axesSchema,detectorSchema]}};
 const commands=Object.keys(schemas);
 const [command='--help',...args]=process.argv.slice(2);
 function dispatch(){
@@ -12,7 +14,9 @@ function dispatch(){
     if(command==='schema')return {requests:schemas,response};
     return command==='--version'?header:{commands,usage:[
       'create request.json --out NEW_DIR','edit scene.json request.json --out NEW_DIR',
-      'inspect scene.json [query.json]','predict | scan scene.json poses.json --out NEW_DIR','schema | --version | --help'
+      'inspect scene.json [query.json]','predict | scan scene.json poses.json --out NEW_DIR',
+      'render scene.json | manifest.json view.json --out NEW_DIR',
+      'export-observations manifest.json public.json --out NEW_DIR','schema | --version | --help'
     ]};
   }
   check(Object.hasOwn(schemas,command),'command','Unknown command','UNKNOWN_COMMAND');
@@ -22,6 +26,15 @@ function dispatch(){
     'argv','See --help for command arguments');
   const data=args[count-1]?read(args[count-1]):{api_version:1};
   const schema=schemas[command as keyof typeof schemas];
+  if(command==='export-observations'){
+    validate(schema,data);
+    return observations(args[0],args[3]);
+  }
+  if(command==='render'){
+    const r=validate<(AxesRequest|DetectorRequest)&{mode:string}>(schema,data);
+    return r.mode==='axes'?drawAxes(load_scene(read(args[0])).save_state(),r as AxesRequest,args[3])
+      :detectorImage(args[0],r as DetectorRequest,args[3]);
+  }
   const scene=command==='create'?undefined:load_scene(read(args[0])).save_state();
   if(command==='inspect')return inspect(scene!,validate<Query>(schema,data));
   if(command==='scan'||command==='predict')return scan(command,scene!,validate<Plan>(schema,data),args[count+1]);

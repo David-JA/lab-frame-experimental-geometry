@@ -61,7 +61,11 @@ def read_index(filename):
             require(frame["report"] == stem+".json" and frame["report"] in sizes and p["id"] == frame["id"]
                     and frame["delta_deg"] == delta and frame["psi_deg"] == p.get("psi_deg", req["psi0_deg"]+delta)
                     and frame["q0_deg"] == q0 and frame["q_deg"] == q0+req["sign"]*delta, "Pose mismatch")
+            report = json.loads((path.parent / frame["report"]).read_bytes())
+            require(report["integration_status"] == "resolved" and
+                    all(report[k] == frame[k] for k in ("index", "id", "q_deg", "pixel_sum")), "Report mismatch")
         else:
+            require(len(sizes) == len(frames), "Unexpected public artifact")
             require(frame["id"] == stem and math.isclose(frame["psi_deg"]-m["psi0_deg"], frame["delta_deg"], abs_tol=1e-10),
                     "Public frame mismatch")
     return m

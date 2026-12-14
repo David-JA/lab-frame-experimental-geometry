@@ -2,8 +2,10 @@ import { defineConfig } from 'vite';
 import { execFileSync } from 'node:child_process';
 import pkg from './package.json' with {type:'json'};
 
-let revision = 'source';
-try { revision = execFileSync('git', ['describe','--always','--dirty'], {encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim(); }
+import { existsSync } from 'node:fs';
+const exported='$Format:%H$';
+let revision = /^[0-9a-f]{40}$/.test(exported)?exported.slice(0,12):'source';
+try { if(existsSync('.git'))revision = execFileSync('git', ['describe','--always','--dirty'], {encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim(); }
 catch { /* exported tree without Git */ }
 
 export default defineConfig({

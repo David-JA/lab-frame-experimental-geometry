@@ -48,6 +48,10 @@ export function openFrames(path:string){
   for(const p of poses){
     const frame=m.frames[p.index],report=filename(p.index)+'.json';
     check(Object.entries(p).every(([key,v])=>frame[key]===v)&&frame.report===report&&files.has(report),'frames/'+p.index,'Frame does not match plan');
+    const detail=read(join(root,report));
+    record(detail);
+    check(detail.integration_status==='resolved'&&detail.id===p.id&&detail.index===p.index&&detail.q_deg===p.q_deg
+      &&detail.pixel_sum===frame.pixel_sum,'frames/'+p.index,'Missing or mismatched integration result');
   }
   return {frames,grid,root,command:m.command,request};
 }

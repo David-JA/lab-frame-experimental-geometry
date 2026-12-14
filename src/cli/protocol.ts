@@ -1,5 +1,5 @@
-import { mkdirSync, lstatSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { join, parse, resolve } from 'node:path';
+import { mkdirSync, lstatSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { closeSync,openSync,writeSync } from 'node:fs';
 import Ajv, { type AnySchema } from 'ajv';
 import { SceneError } from '../core/types';
@@ -58,15 +58,9 @@ export class Output {
   readonly files:{path:string;bytes:number}[]=[];
   constructor(private root:string){
     check(!root.split(/[\\/]/).includes('..'),'--out','Parent traversal is not allowed');
-    const full=resolve(root), base=parse(full).root;
-    let dir=base;
-    const parts=full.slice(base.length).split(/[\\/]/);
-    for(const part of parts.slice(0,-1)){
-      dir=join(dir,part);
-      const entry=statSync(dir,{throwIfNoEntry:false});
-      if(entry)check(entry.isDirectory(),'--out','Expected a directory');
-      else mkdirSync(dir);
-    }
+    const full=resolve(root);
+    // Under Node permissions only the designated workspace needs to be readable.
+    mkdirSync(dirname(full),{recursive:true});
     check(!lstatSync(full,{throwIfNoEntry:false}),'--out','Destination already exists','OUTPUT_EXISTS');
     mkdirSync(full);
   }
@@ -77,7 +71,8 @@ export class Output {
   }
   finish(command:string,summary:object){
     const tmp=join(this.root,'manifest.tmp');
-    writeFileSync(tmp,json({...header,command,status:'complete',files:this.files,...summary}),{flag:'wx'});
+    const identity=command==='export-observations'?{api_version:1}:header;
+    writeFileSync(tmp,json({...identity,command,status:'complete',files:this.files,...summary}),{flag:'wx'});
     renameSync(tmp,join(this.root,'manifest.json'));
   }
   chunks(path:string,blocks:Iterable<Uint8Array>,bytes:number){

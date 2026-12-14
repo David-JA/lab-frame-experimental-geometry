@@ -5,7 +5,7 @@ import type {SceneConfig,Vec3} from '../core';
 import {effectiveDiffraction} from '../diffraction/model';
 import {cameraPresets,type CameraPreset,type DiagnosticPreset} from '../viewer/view-policy';
 import {chineseFont} from './fonts';
-import {build,check,json,name,obj,Output,request,tuple,validate} from './protocol';
+import {build,check,checkDestination,json,name,obj,Output,request,tuple,validate} from './protocol';
 
 export interface Shot {
   width:number;height:number;pixel_ratio:1|2;
@@ -30,6 +30,7 @@ export async function screenshot(scene:SceneConfig,input:unknown,dest:string){
     const length=Math.hypot(x,y,z);
     check(length>1&&length<10000&&Math.hypot(x,z)>length*1e-5,'/camera','Use a visible target and a direction distinct from LAB Y');
   }
+  checkDestination(dest);
   const font=chineseFont();
   const {chromium}=await import('playwright');
   const browser=await chromium.launch({headless:true,channel:process.platform==='win32'?'msedge':undefined,
@@ -51,6 +52,7 @@ export async function screenshot(scene:SceneConfig,input:unknown,dest:string){
       return {view,png};
     };
     const timedOut=new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('Viewer timed out')),30000);});
+    // Promise.race also observes a late rejection when closing a timed-out page.
     const {view,png}=await Promise.race([capture(),timedOut]);
     const summary={file:'view.png',scene_sha256:createHash('sha256').update(json(scene)).digest('hex'),
       browser:browser.version(),font,request:r,view};

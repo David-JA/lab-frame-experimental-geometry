@@ -11,6 +11,8 @@ test('invalid cameras fail without a browser and the numeric CLI can run alone',
     run(['screenshot',scene,input('bad-view',{...r,camera}),'--out',path('bad-view')],2);
   }
   run(['screenshot',scene,input('unknown-layer',{...r,layers:'missing'}),'--out',path('invalid')],2);
+  assert.equal(run(['screenshot',scene,'examples/cli/macro.json','--out',path('base')],2).error.code,'OUTPUT_EXISTS');
+  run(['screenshot',scene,'examples/cli/macro.json','--out',path('base')+'/../outside'],2);
   const dir=path('numeric');
   mkdirSync(dir);
   copyFileSync('build-cli/labgeo.mjs',path('numeric/cli.mjs'));

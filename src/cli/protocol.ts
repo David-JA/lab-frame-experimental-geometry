@@ -54,14 +54,18 @@ export function read(path:string):unknown {
   });}
   catch(e){if(e instanceof SceneError)throw e;throw new SceneError('INVALID_JSON','', 'Expected UTF-8 JSON');}
 }
+export function checkDestination(root:string){
+  check(!root.split(/[\\/]/).includes('..'),'--out','Parent traversal is not allowed');
+  const full=resolve(root);
+  check(!lstatSync(full,{throwIfNoEntry:false}),'--out','Destination already exists','OUTPUT_EXISTS');
+  return full;
+}
 export class Output {
   readonly files:{path:string;bytes:number}[]=[];
   constructor(private root:string){
-    check(!root.split(/[\\/]/).includes('..'),'--out','Parent traversal is not allowed');
-    const full=resolve(root);
+    const full=checkDestination(root);
     // Under Node permissions only the designated workspace needs to be readable.
     mkdirSync(dirname(full),{recursive:true});
-    check(!lstatSync(full,{throwIfNoEntry:false}),'--out','Destination already exists','OUTPUT_EXISTS');
     mkdirSync(full);
   }
   write(path:string,data:string|Uint8Array){

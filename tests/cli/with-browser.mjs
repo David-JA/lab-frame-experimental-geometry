@@ -1,7 +1,8 @@
 // Optional integration suite on a headless server or Windows with Edge.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync,existsSync} from 'node:fs';
+import {readFileSync,existsSync,copyFileSync,writeFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
 import {create,input,path,read,run} from './helpers.mjs';
 
 test('camera presets, shape, independent scale and explicit pose',()=>{
@@ -36,4 +37,17 @@ test('camera presets, shape, independent scale and explicit pose',()=>{
   const failed=run(['screenshot',plate,empty,'--out',path('empty')],4);
   assert.match(failed.error.message,/canvas/);
   assert.equal(existsSync(path('empty/manifest.json')),false);
+});
+
+test('a stalled viewer returns one error, including under strict unhandled rejections',()=>{
+  const scene=create('timeout-source');
+  copyFileSync('build-cli/labgeo.mjs',path('labgeo.mjs'));
+  writeFileSync(path('viewer.js'),'window.labgeoViewer={capture:()=>new Promise(()=>{})}');
+  const p=spawnSync(process.execPath,['--unhandled-rejections=strict',path('labgeo.mjs'),'screenshot',
+    scene,'examples/cli/macro.json','--out',path('timeout')],{encoding:'utf8',timeout:65000});
+  assert.equal(p.status,4,p.stderr+p.stdout);
+  const result=JSON.parse(p.stdout);
+  assert.equal(result.status,'error');
+  assert.match(result.error.message,/Viewer timed out/);
+  assert.equal(existsSync(path('timeout/manifest.json')),false);
 });

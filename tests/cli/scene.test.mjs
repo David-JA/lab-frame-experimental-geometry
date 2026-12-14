@@ -69,7 +69,14 @@ test('default lab start, ray origin, unresolved light and deliberate disjoint ed
   tiny.diffraction.sample_shape={kind:'cylinder',size_mm:[.0001,.0001,.01]};
   const {api_version,...snapshot}=tiny;
   const file=input('tiny',{...snapshot,api_version:undefined});
-  run(['inspect',file],3);
+  const diag=run(['inspect',file,'examples/cli/query.json'],3).summary;
+  assert.equal(diag.active.illumination.status,'unresolved');
+  assert.equal(diag.active.source_normal_distance_mm,null);
+  assert.equal(diag.transform.frame_from,'C');
+  const only=input('geometry',{geometry_only:true});
+  assert.equal(run(['inspect',file,only]).summary.active.illumination,null);
+  run(['edit',file,only,'--out',path('geometry-copy')]);
+  assert.deepEqual(read(path('geometry-copy/scene.json')),tiny);
   const cylinder=create('off-base','examples/cli/cylinder.json');
   assert.equal(run(['edit',cylinder,input('offset',offset),'--out',path('off')]).summary.geometry.active.illumination.status,'outside');
 });

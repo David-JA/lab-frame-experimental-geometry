@@ -18,8 +18,9 @@ const panel=obj({mode:{const:'nominal'},reference_mm:tuple(3),distance_mm:positi
   beam_center_uv:tuple(2),pixels:tuple(2,size),pixel_size_mm:tuple(2,positive)});
 export const sceneSchemas={
   create:request({preset:{enum:['lab','synthetic']},panel,...changes},['preset']),
-  edit:request(changes),
+  edit:request({...changes,geometry_only:{type:'boolean'}}),
   inspect:request({
+    geometry_only:{type:'boolean'},
     transform:obj({from:name,to:name}),sample_id:name,axis_id:name,
     direction:obj({id:name,indices:tuple(3),type:{enum:['direct','reciprocal']},frame:name}),
     pixel:obj({id:name,u:integer,v:integer})
@@ -30,6 +31,7 @@ interface Nominal {
   pixels:[number,number]; pixel_size_mm:[number,number];
 }
 export interface Changes {
+  geometry_only?:boolean;
   preset?:'lab'|'synthetic'; panel?:Nominal;
   joints?:Record<string,{unit:string;value:number}>;
   crystal?:{id:string;orientation_quaternion_xyzw?:Quat;cell?:Cell};
@@ -37,6 +39,7 @@ export interface Changes {
   sample_shape?:DiffractionSettings['sample_shape']; diffraction?:Partial<DiffractionSettings>;
 }
 export interface Query {
+  geometry_only?:boolean;
   transform?:{from:string;to:string};sample_id?:string;axis_id?:string;
   direction?:{id:string;indices:Vec3;type:'direct'|'reciprocal';frame:string};
   pixel?:{id:string;u:number;v:number};
@@ -89,10 +92,10 @@ export function edit(old:SceneConfig|undefined,r:Changes){
   c=load_scene(c).save_state();
   if(r.support)c=withDetectorSupportPosition(c,r.support.id,r.support);
   if(r.sample_shape)c=withSampleShape(c,r.sample_shape,compensation);
-  const geometry=inspect(c,{});
+  const geometry=inspect(c,{geometry_only:r.geometry_only});
   const a=geometry.active;
   if(r.preset==='lab'&&a){
-    check(a.illumination.status==='lit'&&(a.shape.kind==='box'?a.normal_incidence:a.beam_offset_mm<1e-8),
+    check(a.illumination?.status==='lit'&&(a.shape.kind==='box'?a.normal_incidence:a.beam_offset_mm<1e-8),
       '/sample_shape','Lab start requires a lit, face-on plate or a centred cylinder. Use edit for other poses.');
   }
   const added=r.support&&old&&!detectorSupport(old,r.support.id);
@@ -107,8 +110,7 @@ export function inspect(c:SceneConfig,r:Query){
     const panel=detectorPanel(scene,a.detector_id);
     const support=detectorSupport(c,a.detector_id);
     // Same adaptive illumination as forward frames, without integrating reflections.
-    const light=new DiffractionModel().compute(scene,a,{hkls:[]}).illumination;
-    if(light.status==='unresolved')throw new Incomplete({illumination:light});
+    const light=r.geometry_only?null:new DiffractionModel().compute(scene,a,{hkls:[]}).illumination;
     const center=scene.get_sample_point(a.sample_id,'center').position;
     const offset=sub(center,beam.point_mm);
     const shape=a.sample_shape;
@@ -120,9 +122,9 @@ export function inspect(c:SceneConfig,r:Query){
       normal_incidence:normal?norm(cross(normal,beam.direction))<1e-10:null,
       panel,support_lab_mm:support?scene.get_world_position(support.device.id).position:null,
       direct:projectRay(panel,beam.point_mm,beam.direction)??null,illumination:light,
-      source_normal_distance_mm:light.centroid_lab_mm?Math.abs(dot(panel.normal,sub(panel.center,light.centroid_lab_mm))):null};
+      source_normal_distance_mm:light?.centroid_lab_mm?Math.abs(dot(panel.normal,sub(panel.center,light.centroid_lab_mm))):null};
   }
-  return {devices:c.devices.devices.map(({id,type,output_frame,crystal})=>({id,type,output_frame,crystal_frame:crystal?.frame})),
+  const result={devices:c.devices.devices.map(({id,type,output_frame,crystal})=>({id,type,output_frame,crystal_frame:crystal?.frame})),
     joints:c.assembly.joints.map(j=>({...j,value:c.experiment_state.joints[j.id]})),beam,
     active:p?active(p):null,missing:p?undefined:'No unique diffraction pair',
     transform:r.transform&&scene.get_frame_transform(r.transform.to,r.transform.from),
@@ -130,4 +132,6 @@ export function inspect(c:SceneConfig,r:Query){
     axis:r.axis_id&&scene.get_axis(r.axis_id),
     direction:r.direction&&scene.get_crystal_direction(r.direction.id,r.direction.indices,r.direction.type,r.direction.frame),
     pixel:r.pixel&&scene.get_detector_pixel(r.pixel.id,r.pixel.u,r.pixel.v)};
+  if(result.active?.illumination?.status==='unresolved')throw new Incomplete(result);
+  return result;
 }

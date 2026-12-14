@@ -24,4 +24,6 @@ python examples/cli/inspect_scene.py run/fit/scene.json
 
 stdout 是单个 UTF-8 JSON。用 `schema` 的 `summary.requests` 和 `summary.response` 取 API 1 请求及响应 Schema。配置格式见[场景 Schema](../schema/setup.schema.json)。退出 0 时检查完成状态与清单。退出 2 检查输入字段，3 表示计算未解析，4 检查读写、依赖或运行异常。只读命令不建目录。任何目录缺少有效 `manifest.json` 都不可视为完整交付。
 
+照明未解析时，查询退出 3，仍在 summary 保留可用的几何与诊断。如果只需检查坐标或保存场景，给 `inspect` 或 `edit` 请求加 `"geometry_only": true` 跳过照明。此时照明与受照距离为 null。此选项不用于创建默认装夹或计算衍射。
+
 本地验证用 `npm run test:cli`，安装 Edge 的机器再运行 `npm run test:e2e -- tests/browser/cli.spec.ts` 验证网页往返。

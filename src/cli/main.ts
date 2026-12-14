@@ -41,5 +41,7 @@ try {
     code:unresolved?'UNRESOLVED':'RUNTIME_ERROR',path:'',message:e instanceof Error?e.message:String(e),
     frame_id:unresolved?e.frame_id:undefined};
   process.exitCode=invalid?2:unresolved?3:4;
-  process.stdout.write(json({...header,command:command||'unknown',status:'error',error,summary:unresolved?e.details:{}}));
+  // Failure diagnostics may contain unavailable numeric estimates. Preserve the
+  // error envelope and encode those as null. Success paths use strict json().
+  process.stdout.write(JSON.stringify({...header,command:command.trim()||'unknown',status:'error',error,summary:unresolved?e.details:{}})+'\n');
 }

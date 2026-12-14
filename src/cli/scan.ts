@@ -2,7 +2,7 @@ import type {SceneConfig,Vec3} from '../core';
 import {add,direction,norm,unit,dot} from '../core/math';
 import {computeForwardFrames} from '../diffraction/frames';
 import {enumerateReflections,HC_KEV_A,projectRay,type Panel} from '../diffraction/model';
-import type {RawRectangle} from '../diffraction/forward';
+import {ReciprocalRangeError,type RawRectangle} from '../diffraction/forward';
 import {check,Incomplete,json,name,number,obj,Output,request,size,tuple} from './protocol';
 import {type Grid,gridBytes,rectangle,strips} from './pixels';
 
@@ -87,15 +87,18 @@ export function scan(command:string,c:SceneConfig,r:Plan,dest:string){
       if(!image)return {hkl,center,status:illumination.status==='outside'?'outside':'not_computed'};
       const {tile,...detail}=image;
       const status=image.status==='unresolved'?'unresolved':image.pixel_sum===0?'zero':'signal';
-      return {...detail,center,status,pixel_sum:status==='unresolved'?null:image.pixel_sum};
+      if(status==='unresolved')return {...detail,center,status,pixel_sum:null,
+        received_fraction_estimate:null,estimated_quadrature_error:null,tail_bound:null};
+      return {...detail,center,status};
     });
     const detail={...pose,illumination,integration_status,source_normal_distance_mm,panel,direct,
       crystal_to_lab:f.crystal_to_lab,algorithm:f.algorithm,convention:f.convention,
       integration_options:f.integration_options,reflections:diagnostics};
-    if(integration_status!=='resolved'||diagnostics.some(d=>d.status==='not_computed')){
+    if(illumination.status==='unresolved'||integration_status!=='resolved'||diagnostics.some(d=>d.status==='not_computed')){
       throw new Incomplete(detail,pose.id);
     }
-    const encoded=json(detail);
+    const pixel_sum=images.reduce((n,i)=>n+i.pixel_sum,0);
+    const encoded=json({...detail,pixel_sum});
     const stem='frame-'+String(pose.index).padStart(5,'0');
     const raw=stem+'.f64',report=stem+'.json';
     const computed=performance.now();
@@ -104,14 +107,23 @@ export function scan(command:string,c:SceneConfig,r:Plan,dest:string){
     calculation_ms+=computed-t;
     write_ms+=performance.now()-computed;
     return {...pose,raw,report,bytes,status:'complete',illumination:illumination.status,
-      pixel_sum:images.reduce((n,i)=>n+i.pixel_sum,0),signal_count:images.filter(i=>i.pixel_sum>0).length};
+      pixel_sum,signal_count:images.filter(i=>i.pixel_sum>0).length};
   }
   for(const pose of poses){
     try { frames.push(step(pose)); }
     catch(e){
-      if(!(e instanceof Incomplete))throw e;
+      if(!(e instanceof Incomplete||e instanceof ReciprocalRangeError))throw e;
+      const diagnostics=e instanceof Incomplete?e.details:{
+        ...pose,integration_status:'unresolved',reason:e.message,hkl:e.hkl,
+        reflections:requested.map(hkl=>{
+          const candidate=byIndex.get(hkl.join());
+          const status=!candidate?'not_enumerated':candidate.hkl.join()===e.hkl.join()?'unresolved':
+            all.indexOf(candidate)>all.indexOf(byIndex.get(e.hkl.join())!)?'not_computed':'unavailable';
+          return {hkl,status,pixel_sum:null};
+        })
+      };
       throw new Incomplete({completed:poses.slice(0,pose.index).map(p=>p.id),failed:pose.id,
-        not_computed:poses.slice(pose.index+1).map(p=>p.id),diagnostics:e.details},pose.id);
+        not_computed:poses.slice(pose.index+1).map(p=>p.id),diagnostics},pose.id);
     }
   }
   const metrics={calculation_ms,write_ms,total_ms:performance.now()-start,peak_live_tile_bytes:peakLiveTileBytes,

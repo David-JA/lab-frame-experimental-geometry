@@ -38,6 +38,7 @@ def read_index(filename):
     private = m["command"] in ("predict", "scan")
     require(private or m["command"] == "export-observations", "Unknown frame type")
     if private:
+        require(m["command"] != "predict" or len(frames) == 1, "Expected one prediction")
         require("request.json" in sizes and "scene.json" in sizes, "Missing inputs")
         req = json.loads((path.parent / "request.json").read_bytes())
         scene = json.loads((path.parent / "scene.json").read_bytes())

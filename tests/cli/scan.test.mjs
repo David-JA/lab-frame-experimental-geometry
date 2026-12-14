@@ -48,6 +48,36 @@ test('failure is not an empty image, even after a complete frame',()=>{
     assert.ok(!existsSync(path('invalid'+i)));
   }
 });
+test('finite failure envelope for pixel integration and reciprocal overflow',()=>{
+  const one=read('examples/cli/one.json');
+  for(const maxEvaluations of [1,12]){
+    const folder='limit'+maxEvaluations;
+    const err=run(['predict',base,input(folder,{...one,budget:{maxEvaluations}}),'--out',path(folder)],3);
+    const h=err.summary.diagnostics.reflections[0];
+    assert.equal(err.error.frame_id,'b');assert.match(h.reason,/budget/);
+    assert.equal(h.estimated_quadrature_error,null);assert.equal(h.received_fraction_estimate,null);
+    assert.ok(!existsSync(path(folder+'/manifest.json'))&&!existsSync(path(folder+'/frame-00000.f64')));
+  }
+  const s=read(base);s.diffraction.intensity_model.sigma_g_invA=1e-115;
+  const error=scan('overflow',{...one,hkls:[[2,0,0],[4,0,0]]},snapshot('tiny',s),'predict',3);
+  assert.deepEqual(error.diagnostics.reflections.map(x=>x.status),['unresolved','not_computed']);
+});
+test('illumination and ROI diagnostics, axis and angle validation precede output',()=>{
+  const one=read('examples/cli/one.json'),s=read(base);
+  s.diffraction.sample_shape={kind:'cylinder',size_mm:[.0001,.0001,.01]};
+  scan('missed',{...one,hkls:[[1,0,0]],poses:[{id:'z',delta_deg:0}]},snapshot('unresolved',s),'predict',3);
+  s.experiment_state.joints['xy.x']=3;
+  const empty=scan('outside',one,snapshot('unlit',s));
+  assert.equal(empty.frames[0].illumination,'outside');assert.ok(array('outside').every(x=>x===0));
+  scan('wrong-axis',{...plan,axis:'xy.x'},base,'scan',2);
+  const bounded=read(base);
+  bounded.assembly.joints.find(j=>j.id===plan.axis).limits=[0,2];
+  scan('limited',plan,snapshot('bounded',bounded),'scan',2);
+  assert.ok(!existsSync(path('limited')));
+  scan('off-peak',{...one,raw_roi:{width:64,height:10,u0:3,v0:4}});
+  const hit=read(path('off-peak/frame-00000.json')).reflections[0];
+  assert.ok(hit.center.on_panel&&hit.pixel_sum===0);
+});
 test('private numeric exports agree with independent A1 board integrals and A3 overlap',()=>{
   const dir='docs/validation/issue3-forward/';
   const {A1,A3}=read(dir+'validation.json'),ref=read(dir+'independent-reference.json').cases.A1;

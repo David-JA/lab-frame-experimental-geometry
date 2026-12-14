@@ -67,11 +67,11 @@ function panel(cx:number,b:Basis,title:string,faces:Vec3[][],labels:Label[]){
   let annotations='';
   for(const {label,axis,color,len,dashed} of labels){
     const tip=at(axis,len),dx=tip[0]-cx,dy=tip[1]-cy;
-    if(Math.hypot(dx,dy)<.001){
-      normal.push(label+(dot(axis,b.eye)>0?' 出':' 入'));continue;
+    const length=Math.hypot(dx,dy);
+    if(length<12){
+      normal.push(label+(length<.001?' ':' 近垂直·')+(dot(axis,b.eye)>0?'出':'入'));continue;
     }
-    if(Math.hypot(dx,dy)>=12)svg+=arrow([cx,cy],tip,color,dashed?2.2:3.4,dashed);
-    else svg+='<circle cx="'+tip[0]+'" cy="'+tip[1]+'" r="3" fill="'+color+'"/>';
+    svg+=arrow([cx,cy],tip,color,dashed?2.2:3.4,dashed);
     let x=tip[0]+(dx<0?-36:36),y=tip[1]+(dy<0?-12:12);
     for(let j=0;j<40;j++){
       const yy=y+(j%2?-1:1)*Math.ceil(j/2)*24;
@@ -84,7 +84,7 @@ function panel(cx:number,b:Basis,title:string,faces:Vec3[][],labels:Label[]){
     annotations+='<g stroke="white" stroke-width="5" paint-order="stroke">'+text(x,y+6,label,color,16,true,'middle')+'</g>';
   }
   svg+='<circle cx="'+cx+'" cy="'+cy+'" r="5" fill="'+ink+'"/>'+annotations;
-  svg+=text(cx-305,626,normal.length?'垂直纸面    '+normal.join('   '):'三维方向按同一观察基投影',muted,15);
+  svg+=text(cx-305,626,normal.length?'纸面方向    '+normal.join('   '):'三维方向按同一观察基投影',muted,15);
   return svg;
 }
 

@@ -20,6 +20,10 @@ test('projection, evidence labels, sign, diagram and explicit unknowns',()=>{
   const noSign=input('geometry',{...query,sign:undefined,psi0_deg:undefined});
   run(['render',base,noSign,'--out',path('legacy')]);
   assert.match(readFileSync(path('legacy/axes.svg'),'utf8'),/外部转向未知/);
+  run(['render',base,input('oblique',{...query,face_from_lab:[.001,0,-1]}),'--out',path('short')]);
+  const short=readFileSync(path('short/axes.svg'),'utf8');
+  for(const label of ['Lz 近垂直·入','束 近垂直·入','Sy 近垂直·出','Cy 近垂直·出'])assert.ok(short.includes(label),label);
+  run(['render',base,input('zero',{...query,face_from_lab:[0,0,0]}),'--out',path('zero')],2);
   run(['render',base,input('bad',{...query,sign:undefined,delta_deg:1}),'--out',path('bad')],2);
   const cy=create('cyl','examples/cli/cylinder.json');
   const c=run(['render',cy,'examples/cli/cylinder-view.json','--out',path('cview')]).summary;
@@ -73,6 +77,14 @@ test('public observations are a new allowlisted record, candidate works without 
   }
   const denied=isolated(['inspect',resolve(secret)],4);
   assert.match(denied.error.message,/restricted|denied/i);
+  const view=read('examples/cli/public-view.json');
+  copyFileSync('examples/cli/public-view.json',path('public/view.json'));
+  const png=isolated(['render','observations/manifest.json','view.json','--out','map'],0);
+  assert.deepEqual(png.summary.grid,m.grid);
+  assert.equal(png.summary.scale,'1 raw px per image px');
+  run(['render',path('private/manifest.json'),input('known',{...view,frame_id:'private-b'}),'--out',path('reference')]);
+  assert.deepEqual(readFileSync(path('public/map/detector.png')),readFileSync(path('reference/detector.png')));
+  run(['export-observations',path('public/observations/manifest.json'),'examples/cli/public.json','--out',path('retry')],2);
   isolated(['create','candidate.json','--out','candidate'],0);
   const own=isolated(['scan','candidate/scene.json','test.json','--out','result'],0);
   assert.equal(own.summary.frame_count,3);

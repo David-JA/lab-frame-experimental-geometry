@@ -3,13 +3,15 @@ import type {PixelTile,RawRectangle} from '../diffraction/forward';
 import {check,Incomplete,integer,obj,size,tuple,positive} from './protocol';
 
 export const rectangle=obj({u0:integer,v0:integer,width:size,height:size});
-export const gridSchema=obj({roi:rectangle,pixels:tuple(2,size),pixel_size_mm:tuple(2,positive),
+export const publicGridSchema=obj({roi:rectangle,pixels:tuple(2,size),
   dtype:{const:'<f8'},axes:{const:'vu'},unit:{const:'relative'},scope:{enum:['board','roi']}});
+export const gridSchema=obj({...publicGridSchema.properties,pixel_size_mm:tuple(2,positive)});
 export interface Grid {
   roi:RawRectangle;pixels:[number,number];pixel_size_mm:[number,number];
   dtype:'<f8';axes:'vu';unit:'relative';scope:'board'|'roi';
 }
-export function gridBytes({roi:r,pixels:[nu,nv],scope}:Grid){
+export type PublicGrid=Omit<Grid,'pixel_size_mm'>;
+export function gridBytes({roi:r,pixels:[nu,nv],scope}:PublicGrid){
   const bytes=r.width*r.height*8;
   check(Number.isSafeInteger(bytes)&&Number.isSafeInteger(nu)&&Number.isSafeInteger(nv)
     &&r.u0+r.width<=nu&&r.v0+r.height<=nv,'/raw_roi','Expected a rectangle within the raw panel');

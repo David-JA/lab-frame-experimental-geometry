@@ -54,7 +54,7 @@ node build-cli/labgeo.mjs render run/scan/manifest.json examples/cli/detector.js
 
 [平板视图](../examples/cli/axes.json)在 ψ₀ 下画出一组假设取向，输入视向为从样品中心指向观察者的 LAB 向量。面视沿束观察，图上 LAB +X 向左。箭头按三维方向投影，正对观察者的轴用“出”标注。[圆柱视图](../examples/cli/cylinder-view.json)从 ψ₀ 偏移 12°，外部读数与机械轴反向。缺少 sign 只画机械转向，不能给 delta_deg。sample_reference 可取 normal_only、unmarked、assumed、marked，分别表示仅知平板法向、未标记、装夹假设、有实物标记。crystal_reference 用 candidate、known、simulated 区分取向来源。图中机械 S 不赋予实物未知的切边或周向零位。axes.json 列出同源矩阵、投影基和三维角。非正交晶胞的实际晶向看下方单位向量。
 
-[探测器视图](../examples/cli/detector.json)读取已完成 scan 或 predict 的帧 ID，逐像素映射为 8 位 PNG。示例固定灰度区间 [0,200]，不填则每帧单独拉伸，不能跨图比较亮度。保留清单中的尺度、原点和原始数组。
+[探测器视图](../examples/cli/detector.json)读取已完成 scan、predict 或公开观测包的帧 ID，逐像素映射为 8 位 PNG。示例固定灰度区间 [0,200]，不填则每帧单独拉伸，不能跨图比较亮度。公开包用中性编号，1 图像像素对应 1 raw 像素，保留全局原点，不推断毫米尺度。可运行 `node build-cli/labgeo.mjs render run/observations/manifest.json examples/cli/public-view.json --out run/check` 检查下例公开包的第二帧。
 
 ## 分开出题与预测
 

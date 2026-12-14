@@ -58,7 +58,7 @@ export function detectorImage(path:string,r:DetectorRequest,dest:string){
     const value=data.readDoubleLE(8*(v*width+u));
     lines[v*(width+1)+u+1]=Math.round(255*Math.max(0,Math.min(1,(value-lo)/(hi-lo))));
   }
-  const summary={mode:'detector',grid,frame_id:frame.id,psi_deg:frame.psi_deg,
+  const summary={mode:'detector',grid,scale:'1 raw px per image px',frame_id:frame.id,psi_deg:frame.psi_deg,
     gray:[lo,hi],mapping:r.gray?'fixed':'per_frame',file:'detector.png'};
   const out=new Output(dest);
   out.write(summary.file,png(width,height,lines));

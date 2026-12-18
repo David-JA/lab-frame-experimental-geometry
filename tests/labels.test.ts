@@ -434,6 +434,13 @@ describe('viewer display integration',()=>{
     const before=[fixed,lower,sled].map(m=>m.matrixWorld.clone());
     const pos=(m:Mesh)=>new Vector3().setFromMatrixPosition(m.matrixWorld);
     const initial=pos(body('panel-cap'));
+    for(const key of ['panel','middle','camera']){
+      for(const part of ['-cap','-carriage']){
+        const size=new Box3().setFromObject(body(key+part)).getSize(new Vector3());
+        expect(size.x).toBeCloseTo(540);expect(size.z).toBeCloseTo(600);
+      }
+    }
+    expect(new Box3().setFromObject(body('panel-cap')).min.x-new Box3().setFromObject(body('middle-cap')).max.x).toBeCloseTo(17.5);
     linkPanelReading(c,650);
     setRail(c,'sample_x',0);setRotaryElevation(c,'rotary',100);c.experiment_state.joints['rotary.phi']=90;
     setRail(c,'bank_x',-465);setRail(c,'panel_z',1000);setRail(c,'panel_y',-50);
@@ -472,7 +479,7 @@ describe('viewer display integration',()=>{
       }
     }
   });
-  it('opens the entire pixel rectangle through the shield, also in PDF and after changing pixel pitch',()=>{
+  it('opens the full active rectangle and lowers a separate plate across the housing',()=>{
     const c=lab_height_config(),scene=load_scene(c),d=c.devices.devices.find(d=>d.id==='detector')!;
     viewer=new GeometryViewer(host as unknown as HTMLElement);
     for(const [reading,w,h] of [[650,428.8,428.8],[450,428.8,428.8],[450,480,280]]){
@@ -481,31 +488,48 @@ describe('viewer display integration',()=>{
         d.visual.offset_mm=[27,-13,0];
       }
       setRail(c,'bank_x',reading);setRail(c,'panel_y',50);
+      delete c.assembly.lab_rails!.panel_shield;
       scene.restore_state(c);viewer.update(scene);
-      const shield=viewer.scene.getObjectByName('panel-shield')!;
-      expect(shield.parent!.name).toBe('D');
-      const housing=shield.parent!.children.find(o=>o.userData.bodyPart==='body') as Mesh;
+      const shield=viewer.scene.getObjectByName('panel-shield')!,panel=viewer.scene.getObjectByName('D')!;
+      expect(shield.parent!.parent!.name).toBe('D_support');
+      const housing=panel.children.find(o=>o.userData.bodyPart==='body') as Mesh;
       const skin=housing.geometry.boundingBox!.clone().applyMatrix4(housing.matrix);
       expect(skin.min.z).toBeCloseTo(2);expect(skin.max.z).toBeCloseTo(20);
-      const parts=shield.children.filter((o):o is Mesh=>o instanceof Mesh);
-      const bounds=parts.map(m=>m.geometry.boundingBox!.clone().applyMatrix4(m.matrix));
-      expect(parts.every(m=>m.userData.deviceId==='detector')).toBe(true);
-      // Check every solid, not just the four corners. Use pixel outer edges, not pixel centres.
-      for(const {min,max} of bounds){
-        expect(min.x>w/2||max.x< -w/2||min.y>h/2||max.y< -h/2).toBe(true);
+      const bounds=new Box3().setFromObject(housing),active=new Box3(new Vector3(-w/2,-h/2,0),new Vector3(w/2,h/2,0)).applyMatrix4(panel.matrixWorld);
+      const parts:Mesh[]=[];shield.traverse(o=>{if(o instanceof Mesh&&o.userData.bodyPart)parts.push(o);});
+      const plate=parts.find(m=>m.userData.bodyPart==='shield-plate')!;
+      const raised=new Box3().setFromObject(plate);
+      expect(raised.min.y).toBeGreaterThan(bounds.max.y);
+      const nominal=new Box3(new Vector3(-230,-230,0),new Vector3(230,230,20))
+        .translate(new Vector3(...(d.visual.offset_mm??[0,0,0]))).applyMatrix4(panel.matrixWorld);
+      const nearest=Math.min(active.min.z,nominal.min.z);
+      expect(nearest-raised.max.z).toBeCloseTo(5,4);
+      expect(nearest-new Box3().setFromObject(shield).max.z).toBeCloseTo(5,4);
+      if(w===428.8){
+        const rim=panel.children.filter(o=>o.userData.bodyPart==='panel-rim');
+        expect(rim).toHaveLength(4);
+        expect(Math.min(...rim.map(o=>new Box3().setFromObject(o).min.z))-raised.max.z).toBeCloseTo(5,4);
       }
-      for(const sign of [-1,1]){
-        for(const [axis,size] of [['x',w],['y',h]] as const){
-          const edges=bounds.map(b=>sign===1?b.min[axis]:-b.max[axis]).filter(x=>x>0);
-          expect(Math.min(...edges)).toBeCloseTo(size/2+8,4);
-        }
-        const origin=new Vector3(0,1380,0);
-        for(const other of [-1,1]){
-          const corner=shield.localToWorld(new Vector3(sign*w/2,other*h/2,0));
-          const ray=new Raycaster(origin,corner.clone().sub(origin).normalize(),0,origin.distanceTo(corner));
-          expect(ray.intersectObjects(parts,false)).toHaveLength(0);
-        }
+      for(const m of parts){
+        const {min,max}=new Box3().setFromObject(m);
+        expect(min.x>active.max.x||max.x<active.min.x||min.y>active.max.y||max.y<active.min.y,m.userData.bodyPart).toBe(true);
       }
+      const origin=new Vector3(0,1380,0);
+      for(const x of [-w/2,w/2])for(const y of [-h/2,h/2]){
+        const corner=panel.localToWorld(new Vector3(x,y,0));
+        const ray=new Raycaster(origin,corner.clone().sub(origin).normalize(),0,origin.distanceTo(corner));
+        expect(ray.intersectObjects(parts,false)).toHaveLength(0);
+      }
+      const oldPose=panel.matrixWorld.clone();
+      c.assembly.lab_rails!.panel_shield='lowered';scene.restore_state(c);viewer.update(scene);
+      const lowered=new Box3().setFromObject(plate);
+      expect(lowered.min.z).toBeCloseTo(raised.min.z);
+      expect(lowered.min.x).toBeCloseTo(raised.min.x);
+      for(const axis of ['x','y'] as const){
+        expect(lowered.min[axis]).toBeLessThan(Math.min(bounds.min[axis],active.min[axis]));
+        expect(lowered.max[axis]).toBeGreaterThan(Math.max(bounds.max[axis],active.max[axis]));
+      }
+      expect(panel.matrixWorld.equals(oldPose)).toBe(true);
       expect(viewer.diagnostics().max_detector_plane_error_mm).toBeLessThan(1e-8);
     }
     viewer.update(load_scene(example_config()));
@@ -525,7 +549,17 @@ describe('viewer display integration',()=>{
       const panel=bodies.find(o=>o.userData.deviceId==='detector'&&o.userData.bodyPart==='body')!,panelBounds=new Box3().setFromObject(panel);
       const support=bodies.filter(o=>o.userData.deviceId==='detector_support');
       expect(support.map(o=>o.userData.bodyPart)).toEqual(expect.arrayContaining(['bank-rail','panel-cap','panel-bracket','support-post']));
-      for(const part of support)expect(new Box3().setFromObject(part).intersectsBox(panelBounds),part.userData.bodyPart).toBe(false);
+      // Only the screw spacers contact the back. A tilted back cannot be tested
+      // for contact with a world axis-aligned bounding box.
+      const spacers=support.filter(m=>m.userData.bodyPart==='back-spacer');
+      expect(spacers).toHaveLength(4);
+      expect(support.filter(m=>m.userData.bodyPart==='back-screw')).toHaveLength(4);
+      for(const m of spacers){
+        const center=new Vector3().setFromMatrixPosition(m.matrixWorld);
+        center.z=new Box3().setFromObject(m).min.z;
+        expect(viewer.scene.getObjectByName('D')!.worldToLocal(center).z).toBeCloseTo(20,4);
+      }
+      for(const part of support.filter(m=>!spacers.includes(m)))expect(new Box3().setFromObject(part).intersectsBox(panelBounds),part.userData.bodyPart).toBe(false);
       const bracket=new Box3().setFromObject(support.find(o=>o.userData.bodyPart==='panel-bracket')!);
       expect(bracket.min.z-panelBounds.max.z).toBeCloseTo(2,5);
       expect(viewer.diagnostics().max_detector_plane_error_mm).toBeLessThan(1e-8);
@@ -533,7 +567,7 @@ describe('viewer display integration',()=>{
       geometry.restore_state(f);viewer.update(geometry);
       const moved:Mesh[]=[];viewer.scene.traverse(o=>{if(o instanceof Mesh&&o.userData.deviceId)moved.push(o);});
       const after=moved.find(o=>o.userData.deviceId==='detector'&&o.userData.bodyPart==='body')!,movedBounds=new Box3().setFromObject(after);
-      for(const part of moved.filter(o=>o.userData.deviceId==='detector_support'))expect(new Box3().setFromObject(part).intersectsBox(movedBounds)).toBe(false);
+      for(const part of moved.filter(o=>o.userData.deviceId==='detector_support'&&o.userData.bodyPart!=='back-spacer'))expect(new Box3().setFromObject(part).intersectsBox(movedBounds)).toBe(false);
       expect(after.matrixWorld.elements[12]-before.elements[12]).toBeCloseTo(40,8);expect(after.matrixWorld.elements[14]-before.elements[14]).toBeCloseTo(100,8);
       expect(geometry.save_state().devices).toEqual(original.devices);expect(geometry.save_state().experiment_state).toEqual(original.experiment_state);
       expect(geometry.save_state().assembly.frames.find(f=>f.id==='D')).toEqual(original.assembly.frames.find(f=>f.id==='D'));

@@ -295,6 +295,13 @@ ${contrastMarkup}</section></div>
     this.#refresh.intervalMs=progressive?200:1000;
     if(!size)this.expand(false,false);
     if(!p){this.invalidate();this.draw();typesetMath(this.host);this.message('请在高级区选择一个样品和探测器；缺少设备时无法预览。');return;}
+    const rails=c.assembly.lab_rails;
+    if(rails?.panel_shield==='lowered'&&detectorSupport(c,p.detector_id)?.device.id===rails.support_id){
+      this.expand(false,false);this.invalidate();this.#view.panel('',[1,1]);this.draw();
+      this.el('plot-tools').hidden=true;this.el<HTMLButtonElement>('fit-gray').disabled=true;
+      this.el('grid').textContent='保护位';
+      this.message('平板遮罩已放下，预览暂停。请在探测器支撑架中选择“升起工作”。');return;
+    }
     const detail=this.#moving?'motion':this.#expanded&&progressive?'expanded':'still';
     const physics=physicsKey(c,p),key=detail+physics;
     const samePose=!!this.#raster&&(this.#key==='still'+physics||this.#key==='expanded'+physics);

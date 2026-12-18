@@ -19,6 +19,7 @@ export interface Joint { id: string; unit: 'mm' | 'deg'; limits?: [number, numbe
 export interface LabRails {
   rotary_id:string; support_id:string;
   panel_zero_y_mm:number; panel_zero_z_mm?:number;
+  panel_shield?:'raised'|'lowered';
   middle_z:number; middle_y:number; camera_z:number; camera_y:number;
 }
 export type Motion =

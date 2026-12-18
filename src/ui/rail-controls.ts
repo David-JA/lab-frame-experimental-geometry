@@ -13,10 +13,11 @@ export function railControls(scene:Scene,host:HTMLElement,table:boolean,axes:Con
     edit:Edit,pause:()=>void,refresh:(()=>void)[]){
   const section=document.createElement('div');section.className='rail-controls';host.append(section);
   // A refresh reads every field and shortcut. Share one immutable snapshot per revision.
-  let revision=-1,values:ReturnType<typeof railReadings>,z:number;
+  let revision=-1,values:ReturnType<typeof railReadings>,z:number,protectedPanel=false;
   const current=()=>{
     if(revision!==scene.revision){
-      const c=scene.save_state();values=railReadings(c);z=railFrames(c).position[2];revision=scene.revision;
+      const c=scene.save_state();values=railReadings(c);z=railFrames(c).position[2];
+      protectedPanel=c.assembly.lab_rails!.panel_shield==='lowered';revision=scene.revision;
     }
     return values;
   };
@@ -71,6 +72,15 @@ export function railControls(scene:Scene,host:HTMLElement,table:boolean,axes:Con
   element(section,'p','横轨 ±650 mm，三个机位一起移动。每座纵轨 ±1000 mm，增大靠近样品；升降 ±50 mm，增大向上。','small');
   const panel=element(section,'div','','rail-seat');
   element(panel,'strong','左 · 平板探测器');
+  const shield=element(panel,'div','','rail-stops');
+  shield.setAttribute('role','group');shield.setAttribute('aria-label','平板遮罩');
+  element(shield,'span','遮罩','small');
+  for(const [label,position] of [['升起工作','raised'],['放下保护','lowered']] as const){
+    const b=button(shield,label,()=>change(c=>{c.assembly.lab_rails!.panel_shield=position;}));
+    refresh.push(()=>{current();b.setAttribute('aria-pressed',String(protectedPanel===(position==='lowered')));});
+  }
+  const shieldInfo=element(panel,'p','遮罩已放下，平板预览暂停。复位不打开遮罩。','rail-warning');
+  refresh.push(()=>shieldInfo.hidden=!protectedPanel);
   motor(panel,'panel_y','平板升降','升降 / mm');
   motor(panel,'panel_z','平板纵轨','纵轨 / mm');
   const link=element(panel,'div','','rail-link');

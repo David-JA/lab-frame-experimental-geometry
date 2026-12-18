@@ -11,7 +11,12 @@ export const railHome:Record<RailAxis,number>={
   sample_x:1089,bank_x:650,panel_z:0,panel_y:0,middle_z:0,middle_y:0,camera_z:0,camera_y:0,
 };
 export const stations={panel:650,pdf:450,camera:-465} as const;
-export const illustrativeBed={centerZ:1950,minPanelZ:730,maxPanelZ:3020};
+const centerZ=1950,length=2800,seatDepth=600,seatOffset=75;
+export const illustrativeBed={
+  centerZ,length,seatDepth,seatOffset,
+  minPanelZ:centerZ-(length-seatDepth)/2-seatOffset,
+  maxPanelZ:centerZ+(length-seatDepth)/2-seatOffset,
+};
 
 function invalid(message:string):never {
   throw new SceneError('INVALID_RAIL','/assembly/lab_rails',message);

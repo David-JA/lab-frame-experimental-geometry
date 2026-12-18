@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Scene as GeometryScene, SceneConfig, Device, DiffractionSettings, Mat4, Vec3 } from '../core';
-import { effectiveDiffraction } from '../diffraction/model';
+import { detectorPanel,effectiveDiffraction,projectRay } from '../diffraction/model';
 import { samplePreset } from '../diffraction/sample-models';
 import { point, direction, unit } from '../core/math';
 import { detectorSupport } from '../core/detector-support';
 import { railFrames,illustrativeBed } from '../core/lab-rails';
-import { detectorPlatform,panelShield,railStructure,samplePlatform,type PoseRails } from './platforms';
+import { detectorPlatform,railStructure,samplePlatform,type PoseRails } from './platforms';
 import { SceneLabels, type SceneLabel, type LabelRole } from './scene-labels';
 import { viewPolicy, type ViewerCallbacks, type CameraPreset, type ViewerView } from './view-policy';
 import { Linkages } from './linkages';
@@ -363,14 +363,23 @@ export class GeometryViewer {
     }
     if(d.type==='detector_support'){
       // Keep the LAB-aligned hardware behind the full calibrated panel envelope.
-      const panels=new THREE.Box3();
+      const panels=new THREE.Box3(),bolts:THREE.Vector3[]=[];
       for(const panel of this.#config!.devices.devices.filter(panel=>panel.detector&&detectorSupport(this.#config!,panel.id)?.device.id===d.id)){
         const [width,height,depth]=panel.visual.size_mm,offset=panel.visual.offset_mm??[0,0,0];
         const envelope=new THREE.Box3(new THREE.Vector3(-width/2,-height/2,0),new THREE.Vector3(width/2,height/2,depth));
-        envelope.translate(vector(offset)).applyMatrix4(matrix(this.#geometry!.get_frame_transform(d.output_frame,panel.output_frame).matrix));panels.union(envelope);
+        const mount=matrix(this.#geometry!.get_frame_transform(d.output_frame,panel.output_frame).matrix);
+        panels.union(envelope.translate(vector(offset)).applyMatrix4(mount));
+        if(rails?.support_id===d.id){
+          const {pixels:[nu,nv],pixel_size_mm:[px,py]}=panel.detector!;
+          const extent=new THREE.Vector3(nu*px/2,nv*py/2,0);
+          panels.union(new THREE.Box3(extent.clone().negate(),extent).applyMatrix4(mount));
+          for(const sx of [-1,1])for(const sy of [-1,1]){
+            bolts.push(new THREE.Vector3(sx*width*.31,sy*height*.28,depth).add(vector(offset)).applyMatrix4(mount));
+          }
+        }
       }
       if(rails?.support_id===d.id){
-        this.#railPoses.push(detectorPlatform(this.#groups.get('LAB')!,this.#groups.get(d.output_frame)!,panels,register,this.#brush));
+        this.#railPoses.push(detectorPlatform(this.#groups.get('LAB')!,this.#groups.get(d.output_frame)!,panels,bolts,rails.panel_zero_y_mm,register,this.#brush));
         material.dispose();return;
       }
       const center=panels.isEmpty()?new THREE.Vector3():panels.getCenter(new THREE.Vector3());
@@ -430,12 +439,20 @@ export class GeometryViewer {
       const [nu,nv]=d.detector.pixels,[px,py]=d.detector.pixel_size_mm;
       const panel=this.#groups.get(d.output_frame)!,width=nu*px,height=nv*py;
       if(rails&&detectorSupport(this.#config!,d.id)?.device.id===rails.support_id){
-        panelShield(panel,width,height,register,this.#brush);
         // Keep the housing front behind the sensitive plane to avoid coplanar
         // depth artefacts. Its back face and the calibrated z=0 stay fixed.
         const inset=Math.min(2,z/2);
         body.scale.z=(z-inset)/z;body.position.z+=inset/2;
         material.map=null;
+        // Restore the outer lip to the nominal face without covering any pixels.
+        const rim=Math.min(10,(x-width)/2-Math.abs(position[0]),(y-height)/2-Math.abs(position[1]));
+        if(rim>0)for(const sign of [-1,1]){
+          const [cx,cy,cz]=position,front=cz-(z-inset)/2;
+          register(panel,new THREE.BoxGeometry(rim,y,inset),surfaceMaterial('graphite',0x314352,this.#brush),
+            [cx+sign*(x-rim)/2,cy,front],'panel-rim');
+          register(panel,new THREE.BoxGeometry(x-2*rim,rim,inset),surfaceMaterial('graphite',0x314352,this.#brush),
+            [cx,cy+sign*(y-rim)/2,front],'panel-rim');
+        }
       }
       const active=new THREE.Mesh(new THREE.PlaneGeometry(width,height),new THREE.MeshBasicMaterial({color:0x3a5267,toneMapped:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
       panel.add(active);
@@ -551,6 +568,19 @@ export class GeometryViewer {
     if(c.assembly.lab_rails){
       const {rails,position}=railFrames(c);
       endZ=Math.max(endZ,position[2]+50,illustrativeBed.centerZ-rails.camera_z);
+      if(p&&detectorSupport(c,p.detector_id)?.device.id===rails.support_id){
+        const hit=projectRay(detectorPanel(geometry,p.detector_id),pb,[0,0,1]);
+        if(hit?.on_panel&&hit.point_lab_mm[2]>startZ)endZ=hit.point_lab_mm[2];
+      }
+      if(rails.panel_shield==='lowered'){
+        const plate=this.#bodies.find(b=>b.mesh.userData.bodyPart==='shield-plate')?.mesh;
+        if(plate){
+          plate.updateWorldMatrix(true,false);
+          const box=new THREE.Box3().setFromObject(plate);
+          if(box.min.z>startZ&&pb[0]>=box.min.x&&pb[0]<=box.max.x&&pb[1]>=box.min.y&&pb[1]<=box.max.y)
+            endZ=Math.min(endZ,box.min.z);
+        }
+      }
     }
     this.#guide([pb[0],pb[1],startZ],[pb[0],pb[1],endZ],colors.beam);
     if(p){

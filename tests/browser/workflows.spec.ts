@@ -607,6 +607,31 @@ test('Lab rails: linked positions, independent stations, travel and reset',async
   expect(errors).toEqual([]);
 });
 
+test('Panel shield: independent protection, preview pause, reset and snapshot restore',async({page})=>{
+  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto('http://127.0.0.1:4173/');await openDevice(page,'detector_support');
+  const read=async()=> (await state(page)).snapshot as SceneConfig;
+  const card=page.locator('#motion-detector_support');
+  const lower=card.getByRole('button',{name:'放下保护'}),raise=card.getByRole('button',{name:'升起工作'});
+  const preview=page.locator('#diffraction-panel');
+  await expect(raise).toHaveAttribute('aria-pressed','true');
+  await page.locator('#open-diffraction').click();
+  await expect(preview).toHaveAttribute('data-illumination','lit',{timeout:20000});
+  const before=await read();await lower.click();const closed=await read();
+  expect(closed.assembly.lab_rails!.panel_shield).toBe('lowered');
+  expect(closed.assembly.frames).toEqual(before.assembly.frames);
+  expect(closed.experiment_state).toEqual(before.experiment_state);
+  await expect(page.locator('#dp-status')).toContainText('预览暂停');
+  await expect(preview).toHaveAttribute('data-spot-count','0');
+  await page.locator('#dp-close').click();await applyConfig(page,closed);await openDevice(page,'detector_support');
+  await card.getByText('PDF 450',{exact:true}).click();await card.locator('[data-action=reset-motion]').click();
+  await expect(lower).toHaveAttribute('aria-pressed','true');
+  await page.locator('#open-diffraction').click();await expect(page.locator('#dp-status')).toContainText('预览暂停');
+  await raise.click();await expect(preview).toHaveAttribute('data-illumination','lit',{timeout:20000});
+  await expect(page.locator('#dp-status')).not.toContainText('预览暂停');
+  expect(errors).toEqual([]);
+});
+
 test('Lab heights: independent Z stage in cm, stage elevation, fixed beam and snapshot restore',async({page})=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
   await page.setViewportSize({width:1062,height:956});await page.goto('http://127.0.0.1:4173/');

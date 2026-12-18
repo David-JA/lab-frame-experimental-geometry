@@ -4,6 +4,8 @@
 
 [六轴尺寸参考图](./discuss/assets/hexapod-dimension-drawing.png)由维护者提供用于核对包络尺寸，来源型号、作者及版次尚未核实；它不属于本项目原创内容，不纳入本项目MIT授权，原权利人的权利保持不变。尺寸引用与简化模型的关系见[尺寸记录](./discuss/20261110_lab_height_survey.md)。
 
+[PILATUS3 S 参数表截图](./discuss/assets/pilatus3-s-2m-specifications.png)由维护者提供，用于[中间机位型号核对](./discuss/20261218_lab_rails.md#pilatus3-s-2m)。原资料来源与版次待核，截图不纳入本项目 MIT 授权，权利归原权利人所有。
+
 ## ReciPro 衍射模型参考
 
 `src/diffraction/model.ts` 的有限倒易球局部截面与 excitation-only 思路参考 [ReciPro](https://github.com/seto77/ReciPro/tree/87af9715ffbb6d1199b2471caf01f1f7af3983b7) 的 `ReciPro/DiffractionSimulator/FormDiffractionSimulator.cs`。本项目使用 TypeScript 实现，并转换单位与坐标；不分发上游动态库、桌面界面或第三方散射因子数据库。上游 MIT 声明保留如下：

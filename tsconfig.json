@@ -10,17 +10,21 @@
     "moduleResolution": "Bundler",
     "strict": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "types": [
-      "vite/client"
+      "vite/client",
+      "node"
     ]
   },
   "include": [
     "src",
     "tests",
     "vite.config.ts",
+    "vite.cli.config.ts",
+    "vite.viewer.config.ts",
     "playwright.config.ts"
   ]
 }

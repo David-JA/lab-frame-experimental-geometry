@@ -1,0 +1,6 @@
+{
+  "api_version": 1, "transform": {"from": "C", "to": "LAB"},
+  "sample_id": "sample", "axis_id": "rotary",
+  "direction": {"id": "sample", "type": "reciprocal", "indices": [2,0,0], "frame": "LAB"},
+  "pixel": {"id": "detector", "u": 3, "v": 7}
+}

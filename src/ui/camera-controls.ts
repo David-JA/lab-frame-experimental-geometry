@@ -1,7 +1,7 @@
 import type { GeometryViewer } from '../viewer/viewer';
 import type { CameraPreset, ViewerCallbacks } from '../viewer/view-policy';
 
-const presets:Record<CameraPreset,(v:GeometryViewer)=>void>={
+export const presets:Record<CameraPreset,(v:GeometryViewer)=>void>={
   all:v=>v.reset_camera(),
   apparatus:v=>v.focus_apparatus(),
   sample:v=>v.focus_sample(),

@@ -9,6 +9,11 @@ export const example_config = ():SceneConfig => load_scene({schema_version:1,dev
 
 // Drawing dimensions, tape-survey installation heights and synthetic parts share one snapshot.
 export function lab_height_config():SceneConfig {
+  return withAprilParameters(labAssembly());
+}
+
+/** Mechanical height preset before any beamline panel calibration is applied. */
+export function labAssembly():SceneConfig {
   const c=example_config(),device=(id:string)=>c.devices.devices.find(d=>d.id===id)!,frame=(id:string)=>c.assembly.frames.find(f=>f.id===id)!;
   c.assembly.description='实验室高度配置，待复测：台面基础高度670 mm、额外升高0–100 mm，450×450 mm方柱；六轴含转接板350 mm，XYθ总高120 mm。默认台面额外升高18 mm、六轴Y取+20.5 mm。样品底面贴合XY滑台，默认样品中心与1380 mm固定光束对中。装样位置、XYθ内部拆分、pivot与支杆为示意。';
   const rotary=device('rotary');rotary.visual.size_mm=[450,670,450];rotary.visual.offset_mm=[0,-365,0];
@@ -48,7 +53,7 @@ export function lab_height_config():SceneConfig {
   c.assembly.joints.push({id:'z_stage.z',unit:'mm',limits:[100,200]});c.experiment_state.joints['z_stage.z']=200;
   c.experiment_state.joints['hexapod.y']=20.5;
   c.assembly.beam.point_mm=[0,1380,0];frame('D').mount.position_mm=[0,1380,1000];
-  return withAprilParameters(load_scene(c).save_state());
+  return load_scene(c).save_state();
 }
 
 export function diffraction_demo_config():SceneConfig {

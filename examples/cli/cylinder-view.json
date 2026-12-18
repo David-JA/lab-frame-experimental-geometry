@@ -1,0 +1,20 @@
+{
+  "api_version": 1,
+  "mode": "axes",
+  "axis": "rotary.phi",
+  "sign": -1,
+  "psi0_deg": 17,
+  "delta_deg": 12,
+  "view_from_lab": [
+    0.8,
+    0.6,
+    -1
+  ],
+  "face_from_lab": [
+    0,
+    0,
+    -1
+  ],
+  "sample_reference": "unmarked",
+  "crystal_reference": "simulated"
+}

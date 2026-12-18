@@ -1,0 +1,5 @@
+{
+  "api_version": 1, "axis": "rotary.phi", "psi0_deg": 17, "sign": 1, "source": "simulated",
+  "poses": [{"id": "private-a", "delta_deg": 1.96}, {"id": "private-b", "delta_deg": 2.02}, {"id": "private-c", "delta_deg": 2.08}],
+  "raw_roi": {"u0": 2760, "v0": 1920, "width": 384, "height": 320}
+}

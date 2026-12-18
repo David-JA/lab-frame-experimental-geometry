@@ -1,0 +1,39 @@
+{
+  "api_version": 1,
+  "preset": "lab",
+  "sample_shape": {
+    "kind": "box",
+    "size_mm": [
+      10,
+      1,
+      10
+    ]
+  },
+  "panel": {
+    "mode": "nominal",
+    "reference_mm": [
+      0,
+      1380,
+      0
+    ],
+    "distance_mm": 1284,
+    "pixels": [
+      4288,
+      4288
+    ],
+    "pixel_size_mm": [
+      0.1,
+      0.1
+    ],
+    "beam_center_uv": [
+      2040,
+      2083
+    ]
+  },
+  "diffraction": {
+    "intensity_model": {
+      "kind": "gaussian_3d",
+      "sigma_g_invA": 0.0004
+    }
+  }
+}

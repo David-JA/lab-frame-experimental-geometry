@@ -1,0 +1,8 @@
+{
+  "api_version": 1, "preset": "lab",
+  "sample_shape": {"kind": "cylinder", "size_mm": [1.92, 1.92, 3]},
+  "panel": {
+    "mode": "nominal", "reference_mm": [0, 1380, 50], "distance_mm": 1200,
+    "pixels": [100, 80], "pixel_size_mm": [0.1, 0.2], "beam_center_uv": [52.5, 37.5]
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "api_version":1,
+  "camera":{"eye_mm":[180,1490,-220],"target_mm":[0,1380,0]},
+  "width":720,"height":480,"pixel_ratio":2,"layers":"off",
+  "selected_device_id":"sample"
+}

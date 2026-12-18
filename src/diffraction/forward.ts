@@ -7,6 +7,9 @@ import { gaussianPlaneCell } from './gaussian-plane';
 export type Density = {kind:'gaussian_3d';sigma_g_invA:number} | {kind:'uniform_sphere_3d';radius_g_invA:number};
 export interface PixelTile { u0:number;v0:number;width:number;height:number;data:Float64Array;stride?:number }
 export interface RawRectangle { u0:number;v0:number;width:number;height:number }
+export class ReciprocalRangeError extends RangeError {
+  constructor(readonly hkl:Vec3){super('Reciprocal density exceeds numerical range');}
+}
 export function validateRawRectangle(r:RawRectangle){
   if(!r||![r.u0,r.v0,r.width,r.height].every(Number.isSafeInteger)||r.width<=0||r.height<=0||!Number.isSafeInteger(r.u0+r.width)||!Number.isSafeInteger(r.v0+r.height))throw new Error('Invalid raw ROI rectangle');
 }
@@ -166,7 +169,7 @@ export function integrateReflection(panel:Panel,source:Vec3,g:Vec3,k:number,d:De
   const width=d.kind==='gaussian_3d'?d.sigma_g_invA:d.radius_g_invA;
   if(!(width>0&&Number.isFinite(width)))throw new Error('Invalid reciprocal width');
   const q=add(g,[0,0,k]),c=norm(q),J=sphereIntegral(d,k,c,W),Jscale=options.absoluteScale??sphereIntegral(d,k,k,W);
-  if(!Number.isFinite(J)||!Number.isFinite(Jscale)||!Number.isFinite(c))throw new Error('Reciprocal density exceeds numerical range');
+  if(!Number.isFinite(J)||!Number.isFinite(Jscale)||!Number.isFinite(c))throw new ReciprocalRangeError(hkl);
   const axis:Vec3=c>0?scale(q,1/c):[0,0,1],b=unit(cross(axis,Math.abs(axis[1])<.8?[0,1,0]:[1,0,0])),e=cross(axis,b);
   const result:ReflectionImage={hkl:[...hkl],g_lab:[...g],W,density:{...d},tile:{u0:0,v0:0,width:0,height:0,data:new Float64Array()},sphere_integral:J,pixel_sum:0,received_fraction_estimate:J>0?0:null,reference_board_integral:null,reference_retained_fraction:null,error_scale:Jscale,scale_kind:options.absoluteScale===undefined?'on_ewald_reference':'supplied',tail_bound:0,cutoff_sigma:null,estimated_quadrature_error:0,evaluations:0,status:'resolved',raw_roi_pixels:0,sampling_stride:1,integration_scope:roi?'roi':'board',visited_cells:0,completed_cells:0,plane_evaluations:0,plane_cells:0,fallback_cells:0};
   if(Math.abs(dot(panel.normal,sub(panel.center,source)))<1e-10){result.status='unresolved';result.reason='Detector plane contains the source';return result;}

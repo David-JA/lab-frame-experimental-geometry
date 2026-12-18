@@ -11,6 +11,9 @@
     "dev": "vite --host 127.0.0.1",
     "preview": "vite preview --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
+    "build:cli": "vite build --config vite.cli.config.ts && vite build --config vite.viewer.config.ts",
+    "test:cli": "npm run build:cli && node --test --test-concurrency=1 tests/cli/*.test.mjs",
+    "test:screenshot": "npm run build:cli && node --test tests/cli/with-browser.mjs",
     "test": "vitest",
     "build": "npm run typecheck && vite build",
     "test:e2e": "playwright test"

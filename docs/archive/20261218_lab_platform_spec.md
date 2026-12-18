@@ -1,5 +1,7 @@
 # 实验几何工作台 · 大样品台与下游三机位平台
 
+2026-12-19 · [本地 Merge Ready](#合并前验收) · 目标基线 `codex/headless-workbench`（`e279b11`）
+
 2026-12-18 · 已通过设计评审。资料基线 `a874662`。[现场记录与证据](../../discuss/20261218_lab_rails.md)给出尺寸、方向、型号、标定来源和不确定项。本文规定如何把它们接入[实验室场景](../../src/example.ts)，供浏览器、终端快照和维护者共同使用。
 
 ## 操作目标
@@ -93,3 +95,22 @@ npm run test:e2e -- --grep 'Lab rails:|Lab heights:|Device reset:|Stage travel l
 工作位的遮板下缘高于外壳上缘，固定导向件在有效区以外。保护位的遮板覆盖外壳及完整像素区域。遮板随支撑架移动，不独立改变平板姿态。场景可选字段 `assembly.lab_rails.panel_shield` 保存两种状态，默认 `raised`。设为 `lowered` 后网页取消旧结果、暂停该平板预览，升起重新计算。切换机位和支架复位保留遮罩状态。离线数值模型仍按理想几何计算，不推断遮罩衰减或实际防护性能。
 
 本轮网页及 CLI 构建通过。单元测试 191 项通过，两项可选性能基准未开启。[网格检查](../../tests/labels.test.ts)核对 5 mm 净距、三套机座的宽深和横向间距、背面连接点、工作位有效区及保护位覆盖。Edge 选跑 Panel shield、Lab rails、Detector support X/Z、DP07 四项通过，另导出正面两种状态、侧面、背面和整机座视图核对。
+
+### 合并前验收
+
+2026-12-19 · `codex/lab-rail-records` 登记本地 Merge Ready。直接基线 `e279b11` 比本地 `main`（`d71612f`）多 15 个提交。若要合入 `main`，需先处理这组上游提交。本次未推送、合并或部署。
+
+Gemini Neon 对 `e279b11..c939176` 的实现、Schema、测试及相关说明给出 PASS，随后对测试增量 `0934ea7` 及补充源码复核 PASS。Neon 评审文本和代码。以下运行结果来自本地 Windows，未连接现场设备。
+
+- 首次打开和刷新固定为“装置近景”。[浏览器测试](../../tests/browser/workflows.spec.ts)在 1130 × 1120 和 390 × 844 视口核验选中状态与 WebGL 画布实际像素。切到照明近景后可隐藏常规标签，开启坐标诊断可恢复显示。
+- φ 为 35° 时手改安装 X 至 −20 mm，底座与旋转中心同步移至 −20 mm，横轨读数为 1069 mm。遮罩放下时暂停预览，重新升起后恢复全板网格和可操作的灰度峰值按钮。
+- 单元测试 191 项通过，两个可选性能基准未运行。CLI 测试 20 项通过。类型检查和 `/lab-frame-experimental-geometry/` 子路径构建通过。
+- Edge 串行选跑 12 项，初次 11 项通过。Lab heights 仍假定首屏为照明近景。`0934ea7` 显式切换视角并补充前述联动和遮罩断言，未改产品代码。复跑三个修改用例及首屏、换样两项，5 项均通过。两轮共覆盖 13 个不同用例，未运行完整浏览器套件。
+
+复跑时先执行 `npm run test:cli` 构建终端工具，再运行以下命令。
+
+```sh
+npm run test:e2e -- --grep 'Initial view shows|Lab rails:|Panel shield:|Detector support X/Z|Lab heights:|Appearance:|Device reset:|Continuous motion:|DP07|web snapshot|offline screenshots|Macro view wakes|Sample model switches' --workers=1 --global-timeout=450000 --timeout=90000
+```
+
+相机及空座移动可能触发平板预览的额外重算，后续可按需优化。外观尺寸与未标定机位的限制沿用上文。PILATUS 参数表的来源与授权范围见 [NOTICE](../../NOTICE.md)。

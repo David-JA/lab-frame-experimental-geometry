@@ -16,6 +16,12 @@ export interface Device {
   detector?: { pixels: [number, number]; pixel_size_mm: [number, number]; provenance: 'source_statement' | 'synthetic' };
 }
 export interface Joint { id: string; unit: 'mm' | 'deg'; limits?: [number, number] }
+export interface LabRails {
+  rotary_id:string; support_id:string;
+  panel_zero_y_mm:number; panel_zero_z_mm?:number;
+  panel_shield?:'raised'|'lowered';
+  middle_z:number; middle_y:number; camera_z:number; camera_y:number;
+}
 export type Motion =
   | { kind: 'fixed' }
   | { kind: 'revolute'; joint: string; axis: Vec3; center_mm: Vec3 }
@@ -45,6 +51,7 @@ export interface SceneConfig {
     beam: Axis; supports: { base_frame: string; moving_frame: string; base_point_mm: Vec3; moving_point_mm: Vec3 }[];
     alignment_tolerance: { angle_deg: number; distance_mm: number };
     sample_mount?: { sample_id: string; z_stage_id: string; rotary_id: string };
+    lab_rails?: LabRails;
     description?: string;
   };
   experiment_state: {

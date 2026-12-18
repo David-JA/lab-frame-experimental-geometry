@@ -81,10 +81,33 @@ test('Macro diagnostics fit the crystal axes and return to rest without mutating
   expect(await state(page)).toEqual(original);
 });
 
+test('Initial view shows apparatus on first load and reload, including narrow screens',async({page})=>{
+  await page.setViewportSize({width:1130,height:1120});
+  await page.goto('http://127.0.0.1:4173/');
+  const verify=async()=>{
+    await expect(page.locator('#camera-apparatus')).toHaveAttribute('aria-pressed','true');
+    await expect(page.locator('#isolation')).toBeEmpty();
+    await checkViewer(page);
+    // Count opaque pixels on the actual WebGL canvas, excluding the CSS backdrop and labels.
+    await expect.poll(()=>page.locator('#viewport canvas').evaluate(el=>{
+      const thumb=document.createElement('canvas');thumb.width=thumb.height=100;
+      const ctx=thumb.getContext('2d')!;
+      ctx.drawImage(el as HTMLCanvasElement,0,0,100,100);
+      return ctx.getImageData(0,0,100,100).data.filter((v,i)=>i%4===3&&v>240).length;
+    })).toBeGreaterThan(300);
+  };
+  await verify();await page.screenshot({path:'artifacts/initial-apparatus.png'});
+  await page.locator('#camera-illumination').click();
+  await expect(page.locator('#camera-illumination')).toHaveAttribute('aria-pressed','true');
+  await page.reload();await verify();
+  await page.setViewportSize({width:390,height:844});await page.reload();await verify();
+  await page.screenshot({path:'artifacts/initial-apparatus-mobile.png'});
+});
+
 test('Macro view wakes on sub-millimetre input and leaves the physical snapshot untouched',async({page})=>{
   await page.goto('http://127.0.0.1:4173/');
   const macro=page.locator('#camera-macro'),canvas=page.locator('#viewport canvas');
-  await expect(page.locator('#camera-illumination')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#camera-apparatus')).toHaveAttribute('aria-pressed','true');
   const config=(await state(page)).snapshot;
   config.diffraction.sample_shape.size_mm=[.0001,.0001,.0001];
   config.diffraction.beam_size_mm=[.0001,.0001];
@@ -556,11 +579,103 @@ test('Appearance: column height is geometry-only, compact assembly and review vi
   await page.screenshot({path:'artifacts/appearance-mobile.png'});expect(errors).toEqual([]);
 });
 
+test('Lab rails: linked positions, independent stations, travel and reset',async({page})=>{
+  test.setTimeout(90000);
+  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto('http://127.0.0.1:4173/');
+  const read=async()=> (await state(page)).snapshot as SceneConfig;
+  const support=async()=> (await read()).assembly.frames.find(f=>f.id==='D_support')!.mount.position_mm;
+  const motor=(id:string)=>page.locator('[data-rail="'+id+'"]');
+  const enter=async(id:string,n:number)=>{await motor(id).fill(String(n));await motor(id).press('Tab');};
+  await page.locator('#camera-all').click();await checkViewer(page);
+  await page.screenshot({path:'artifacts/lab-rails.png'});
+  // Click the exposed carriage and camera pedestal in the fixed 1600 × 1000 panorama.
+  const canvas=page.locator('#viewport canvas');
+  await canvas.click({position:{x:371,y:451}});
+  await expect(page.locator('#devices')).toHaveAttribute('data-selected-device','rotary');
+  await canvas.click({position:{x:811,y:386}});
+  await expect(page.locator('#devices')).toHaveAttribute('data-selected-device','detector_support');
+  const card=page.locator('#motion-detector_support'),reset=card.locator('[data-action=reset-motion]');
+  const z=(await support())[2];
+  await expect(motor('panel_z')).toBeDisabled();
+  await card.getByText('PDF 450',{exact:true}).click();expect((await support())[0]).toBe(200);
+  await card.getByText('相机 -465',{exact:true}).click();expect((await support())[0]).toBe(1115);
+  await page.locator('#camera-all').click();
+  await page.screenshot({path:'artifacts/lab-rails-camera.png'});
+  await reset.click();expect((await support())[2]).toBe(z);
+  await card.getByRole('spinbutton',{name:'平板当前位置读数 / mm'}).fill('650');
+  await card.getByText('关联',{exact:true}).click();
+  await expect(motor('panel_z')).toBeEnabled();expect((await support())[2]).toBe(z);
+  await enter('panel_z',1000);expect((await support())[2]).toBeCloseTo(z-350);
+  await enter('panel_y',50);expect((await support())[1]).toBe(1430);
+  await enter('bank_x',651);await expect(motor('bank_x')).toHaveAttribute('aria-invalid','true');
+  expect((await support())[0]).toBe(0);
+  await card.getByText('右 · 成像相机').click();await enter('camera_z',-1000);
+  const saved=await read();await applyConfig(page,saved);expect(await read()).toEqual(saved);
+  await openDevice(page,'detector_support');await reset.click();
+  expect(await support()).toEqual([0,1380,z+650]);
+  await card.getByText('解除关联').click();await expect(motor('panel_z')).toBeDisabled();
+  await openDevice(page,'rotary');await page.locator('#camera-apparatus').click();
+  await page.screenshot({path:'artifacts/lab-rails-stage.png'});
+  await enter('sample_x',1199);
+  const runner=page.locator('#motion-rotary .motion-runner');
+  await runner.locator('select').selectOption('rail.sample_x');await runner.locator('input').fill('100');
+  await runner.locator('button').click();await expect(motor('sample_x')).toHaveValue('1200');
+  await expect(runner.locator('button')).toHaveText('开始');
+  await page.locator('#motion-rotary [data-action=reset-motion]').click();await expect(motor('sample_x')).toHaveValue('1089');
+  await joint(page,'rotary.phi',35);await openInstallation(page,'rotary');
+  const installX=page.getByRole('spinbutton',{name:'大样品台 · φ · 安装 X / mm',exact:true});
+  await installX.fill('-20');await installX.press('Tab');
+  const moved=await read(),table=moved.assembly.frames.find(f=>f.id==='R')!;
+  expect(moved.experiment_state.joints['rotary.phi']).toBe(35);
+  expect(table.mount.position_mm[0]).toBe(-20);
+  expect(table.motion).toMatchObject({kind:'revolute',center_mm:[-20,700,0]});
+  await expect(motor('sample_x')).toHaveValue('1069');
+  await page.locator('#motion-rotary [data-action=reset-motion]').click();
+  await page.setViewportSize({width:390,height:844});await openDevice(page,'detector_support');
+  await page.locator('#camera-all').click();await checkViewer(page);
+  await page.screenshot({path:'artifacts/lab-rails-mobile.png',fullPage:true});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('Panel shield: independent protection, preview pause, reset and snapshot restore',async({page})=>{
+  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto('http://127.0.0.1:4173/');await openDevice(page,'detector_support');
+  const read=async()=> (await state(page)).snapshot as SceneConfig;
+  const card=page.locator('#motion-detector_support');
+  const lower=card.getByRole('button',{name:'放下保护'}),raise=card.getByRole('button',{name:'升起工作'});
+  const preview=page.locator('#diffraction-panel');
+  await expect(raise).toHaveAttribute('aria-pressed','true');
+  await page.locator('#open-diffraction').click();
+  await expect(preview).toHaveAttribute('data-illumination','lit',{timeout:20000});
+  const before=await read();await lower.click();const closed=await read();
+  expect(closed.assembly.lab_rails!.panel_shield).toBe('lowered');
+  expect(closed.assembly.frames).toEqual(before.assembly.frames);
+  expect(closed.experiment_state).toEqual(before.experiment_state);
+  await expect(page.locator('#dp-status')).toContainText('预览暂停');
+  await expect(preview).toHaveAttribute('data-spot-count','0');
+  await expect(page.locator('#dp-grid')).toHaveText('保护位');
+  await expect(page.locator('#dp-fit-gray')).toBeDisabled();
+  await page.locator('#dp-close').click();await applyConfig(page,closed);await openDevice(page,'detector_support');
+  await card.getByText('PDF 450',{exact:true}).click();await card.locator('[data-action=reset-motion]').click();
+  await expect(lower).toHaveAttribute('aria-pressed','true');
+  await page.locator('#open-diffraction').click();await expect(page.locator('#dp-status')).toContainText('预览暂停');
+  await raise.click();await expect(preview).toHaveAttribute('data-illumination','lit',{timeout:20000});
+  await expect(page.locator('#dp-status')).not.toContainText('预览暂停');
+  await expect(page.locator('#dp-grid')).toHaveText(/^全板 \d+ × \d+/);
+  await expect(page.locator('#dp-fit-gray')).toBeEnabled();
+  await expect(page.locator('#dp-fit-gray')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('Lab heights: independent Z stage in cm, stage elevation, fixed beam and snapshot restore',async({page})=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
   await page.setViewportSize({width:1062,height:956});await page.goto('http://127.0.0.1:4173/');
   await expect(page.locator('#readout')).toContainText('样品中心：0, 1380, 0');
   await expect(page.locator('#target-summary')).toContainText('相对光束高度 0 mm');
+  await expect(page.locator('.scene-label-layer')).toBeVisible();
+  await page.locator('#camera-illumination').click();
   await expect(page.locator('.scene-label-layer')).toBeHidden();
   await page.locator('#coordinate-diagnostics').check();
   await expect(page.locator('.scene-label-layer')).toBeVisible();

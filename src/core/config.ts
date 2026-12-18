@@ -3,6 +3,7 @@ import schema from '../../schema/setup.schema.json';
 import { clone, SceneError, type SceneConfig } from './types';
 import { cross, fromQuat, inverseRigid, lattice, multiply, norm, normalizeQuat, point, sub, translation, unit } from './math';
 import { validateDiffraction } from '../diffraction/model';
+import { validateRails } from './lab-rails';
 
 const validate = new Ajv({ allErrors: true, strict: true }).compile(schema);
 function requireThat(ok: unknown, path: string, message: string): asserts ok {
@@ -148,6 +149,14 @@ export function validatedConfig(input: unknown): SceneConfig {
   c.assembly.beam.direction=located('/assembly/beam/direction',()=>unit(c.assembly.beam.direction));
   requireThat(norm([c.assembly.beam.direction[0],c.assembly.beam.direction[1],c.assembly.beam.direction[2]-1])<1e-10,'/assembly/beam/direction','Incident beam defines LAB +Z');
   for(const s of c.assembly.supports)requireThat(known.has(s.base_frame)&&known.has(s.moving_frame),'/assembly/supports','Unknown support frame');
+  if(c.assembly.lab_rails){
+    validateRails(c);
+    const rails=c.assembly.lab_rails,support=devices.get(rails.support_id)!;
+    requireThat(!c.assembly.sample_mount||c.assembly.sample_mount.rotary_id===rails.rotary_id,
+      '/assembly/lab_rails/rotary_id','Sample mount and lab rails must use the same rotary table');
+    requireThat(c.devices.devices.some(d=>d.detector&&fixedPathTo(frames.get(d.output_frame)?.parent??'LAB',id=>id===support.output_frame)),
+      '/assembly/lab_rails/support_id','Lab support must carry a detector through fixed mounts');
+  }
   validateDiffraction(c);
   return c;
 }

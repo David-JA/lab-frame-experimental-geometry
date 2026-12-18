@@ -6,7 +6,7 @@ import { samplePreset } from '../diffraction/sample-models';
 import { point, direction, unit } from '../core/math';
 import { detectorSupport } from '../core/detector-support';
 import { railFrames,illustrativeBed } from '../core/lab-rails';
-import { detectorPlatform,railStructure,samplePlatform,type PoseRails } from './platforms';
+import { detectorPlatform,panelShield,railStructure,samplePlatform,type PoseRails } from './platforms';
 import { SceneLabels, type SceneLabel, type LabelRole } from './scene-labels';
 import { viewPolicy, type ViewerCallbacks, type CameraPreset, type ViewerView } from './view-policy';
 import { Linkages } from './linkages';
@@ -415,7 +415,7 @@ export class GeometryViewer {
       geometry.scale(x,y,z);
     }else geometry=new THREE.BoxGeometry(x,y,z);
     const position=[...(d.visual.offset_mm??[0,0,0])] as Vec3;if(d.type==='detector')position[2]+=z/2;
-    register(d.output_frame,geometry,material,position,'body');
+    const body=register(d.output_frame,geometry,material,position,'body');
     if(d.type==='xy'&&d.visual.fixed_base_size_mm){
       const base=d.visual.fixed_base_size_mm,center:Vec3=[position[0],position[1],position[2]-(z+base[2])/2];
       registerFixed(new THREE.BoxGeometry(...base),surfaceMaterial('alloy',0xaeb6bc,this.#brush),center,'fixed-base');
@@ -428,15 +428,18 @@ export class GeometryViewer {
     }
     if(d.detector){
       const [nu,nv]=d.detector.pixels,[px,py]=d.detector.pixel_size_mm;
+      const panel=this.#groups.get(d.output_frame)!,width=nu*px,height=nv*py;
       if(rails&&detectorSupport(this.#config!,d.id)?.device.id===rails.support_id){
-        for(const side of [-1,1]){
-          const [cx,cy,cz]=position;
-          register(this.#groups.get(d.output_frame)!,new THREE.BoxGeometry(9,y,12),surfaceMaterial('graphite',0x263844,this.#brush),[cx+side*(x-10)/2,cy,cz-z/2],'panel-edge');
-        }
+        panelShield(panel,width,height,register,this.#brush);
+        // Keep the housing front behind the sensitive plane to avoid coplanar
+        // depth artefacts. Its back face and the calibrated z=0 stay fixed.
+        const inset=Math.min(2,z/2);
+        body.scale.z=(z-inset)/z;body.position.z+=inset/2;
+        material.map=null;
       }
-      const active=new THREE.Mesh(new THREE.PlaneGeometry(nu*px,nv*py),new THREE.MeshBasicMaterial({color:0x3a5267,toneMapped:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
-      this.#groups.get(d.output_frame)!.add(active);
-      this.#activePanels.push({id:d.id,mesh:active,width:nu*px,height:nv*py});
+      const active=new THREE.Mesh(new THREE.PlaneGeometry(width,height),new THREE.MeshBasicMaterial({color:0x3a5267,toneMapped:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
+      panel.add(active);
+      this.#activePanels.push({id:d.id,mesh:active,width,height});
     }
     if(d.type==='hexapod'){
       const f=this.#config!.assembly.frames.find(f=>f.id===d.output_frame)!;

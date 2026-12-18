@@ -90,6 +90,26 @@ export function samplePlatform(lab:T.Group,rotating:T.Group,d:Device,register:Re
   };
 }
 
+// Reference silhouette only. The opening follows the full pixel footprint in D,
+// independently of the display housing, the beam position and the PONI offset.
+export function panelShield(panel:T.Group,width:number,height:number,register:Register,brush:T.Texture){
+  const shield=group(panel,'panel-shield'),{box,drum}=parts(register,brush);
+  const gap=8,halfX=width/2+gap,halfY=height/2+gap;
+  const upper=224,lower=96,span=2*halfY+upper+lower,mid=(upper-lower)/2;
+  for(const side of [-1,1]){
+    const h=side>0?upper:lower;
+    box(shield,side>0?'shield-upper':'shield-lower',[2*halfX,h,6],[0,side*(halfY+h/2),-3],silver,2);
+    box(shield,'shield-lip',[2*halfX,11,2],[0,side*(halfY+5.5),-7],steel);
+    const x=side*(halfX+12);
+    box(shield,'shield-upright',[24,span,8],[x,mid,-4],ink,2);
+    box(shield,'shield-flange',[7,span,26],[side*(halfX+20.5),mid,13],steel);
+    box(shield,'shield-trim',[8,span-6,2],[x,mid,-9],bright);
+    for(const y of [-halfY-lower+20,-halfY-16,halfY+16,halfY+upper-20]){
+      drum(shield,'shield-fastener',5,3,[x,y,-11.5],ink,'z');
+    }
+  }
+}
+
 export function detectorPlatform(lab:T.Group,support:T.Group,envelope:T.Box3,register:Register,brush:T.Texture):PoseRails{
   const {box,drum}=parts(register,brush);
   const fixed=group(lab,'bank-bed'),bank=group(lab,'bank-carriage');

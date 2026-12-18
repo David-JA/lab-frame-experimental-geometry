@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Box3, Group, Mesh, PerspectiveCamera, Vector3 } from 'three';
+import { Box3, Group, Mesh, PerspectiveCamera, Raycaster, Vector3 } from 'three';
 import { groupSceneLabels, labelPresentation, overlaps, placeLabels, SceneLabels, type LabelAnchor, type SceneLabel } from '../src/viewer/scene-labels';
 import { viewPolicy } from '../src/viewer/view-policy';
 import { GeometryViewer } from '../src/viewer/viewer';
@@ -471,6 +471,45 @@ describe('viewer display integration',()=>{
         expect(others.map(pos)).toEqual(positions);
       }
     }
+  });
+  it('opens the entire pixel rectangle through the shield, also in PDF and after changing pixel pitch',()=>{
+    const c=lab_height_config(),scene=load_scene(c),d=c.devices.devices.find(d=>d.id==='detector')!;
+    viewer=new GeometryViewer(host as unknown as HTMLElement);
+    for(const [reading,w,h] of [[650,428.8,428.8],[450,428.8,428.8],[450,480,280]]){
+      if(w===480){
+        d.detector!.pixels=[3000,2000];d.detector!.pixel_size_mm=[.16,.14];
+        d.visual.offset_mm=[27,-13,0];
+      }
+      setRail(c,'bank_x',reading);setRail(c,'panel_y',50);
+      scene.restore_state(c);viewer.update(scene);
+      const shield=viewer.scene.getObjectByName('panel-shield')!;
+      expect(shield.parent!.name).toBe('D');
+      const housing=shield.parent!.children.find(o=>o.userData.bodyPart==='body') as Mesh;
+      const skin=housing.geometry.boundingBox!.clone().applyMatrix4(housing.matrix);
+      expect(skin.min.z).toBeCloseTo(2);expect(skin.max.z).toBeCloseTo(20);
+      const parts=shield.children.filter((o):o is Mesh=>o instanceof Mesh);
+      const bounds=parts.map(m=>m.geometry.boundingBox!.clone().applyMatrix4(m.matrix));
+      expect(parts.every(m=>m.userData.deviceId==='detector')).toBe(true);
+      // Check every solid, not just the four corners. Use pixel outer edges, not pixel centres.
+      for(const {min,max} of bounds){
+        expect(min.x>w/2||max.x< -w/2||min.y>h/2||max.y< -h/2).toBe(true);
+      }
+      for(const sign of [-1,1]){
+        for(const [axis,size] of [['x',w],['y',h]] as const){
+          const edges=bounds.map(b=>sign===1?b.min[axis]:-b.max[axis]).filter(x=>x>0);
+          expect(Math.min(...edges)).toBeCloseTo(size/2+8,4);
+        }
+        const origin=new Vector3(0,1380,0);
+        for(const other of [-1,1]){
+          const corner=shield.localToWorld(new Vector3(sign*w/2,other*h/2,0));
+          const ray=new Raycaster(origin,corner.clone().sub(origin).normalize(),0,origin.distanceTo(corner));
+          expect(ray.intersectObjects(parts,false)).toHaveLength(0);
+        }
+      }
+      expect(viewer.diagnostics().max_detector_plane_error_mm).toBeLessThan(1e-8);
+    }
+    viewer.update(load_scene(example_config()));
+    expect(viewer.scene.getObjectByName('panel-shield')).toBeUndefined();
   });
   it('keeps detector support hardware outside the calibrated panel and preserves its physical plane',()=>{
     for(const tilted of [false,true]){

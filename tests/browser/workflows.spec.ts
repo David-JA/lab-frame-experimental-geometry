@@ -623,6 +623,15 @@ test('Lab rails: linked positions, independent stations, travel and reset',async
   await runner.locator('button').click();await expect(motor('sample_x')).toHaveValue('1200');
   await expect(runner.locator('button')).toHaveText('开始');
   await page.locator('#motion-rotary [data-action=reset-motion]').click();await expect(motor('sample_x')).toHaveValue('1089');
+  await joint(page,'rotary.phi',35);await openInstallation(page,'rotary');
+  const installX=page.getByRole('spinbutton',{name:'大样品台 · φ · 安装 X / mm',exact:true});
+  await installX.fill('-20');await installX.press('Tab');
+  const moved=await read(),table=moved.assembly.frames.find(f=>f.id==='R')!;
+  expect(moved.experiment_state.joints['rotary.phi']).toBe(35);
+  expect(table.mount.position_mm[0]).toBe(-20);
+  expect(table.motion).toMatchObject({kind:'revolute',center_mm:[-20,700,0]});
+  await expect(motor('sample_x')).toHaveValue('1069');
+  await page.locator('#motion-rotary [data-action=reset-motion]').click();
   await page.setViewportSize({width:390,height:844});await openDevice(page,'detector_support');
   await page.locator('#camera-all').click();await checkViewer(page);
   await page.screenshot({path:'artifacts/lab-rails-mobile.png',fullPage:true});
@@ -646,12 +655,17 @@ test('Panel shield: independent protection, preview pause, reset and snapshot re
   expect(closed.experiment_state).toEqual(before.experiment_state);
   await expect(page.locator('#dp-status')).toContainText('预览暂停');
   await expect(preview).toHaveAttribute('data-spot-count','0');
+  await expect(page.locator('#dp-grid')).toHaveText('保护位');
+  await expect(page.locator('#dp-fit-gray')).toBeDisabled();
   await page.locator('#dp-close').click();await applyConfig(page,closed);await openDevice(page,'detector_support');
   await card.getByText('PDF 450',{exact:true}).click();await card.locator('[data-action=reset-motion]').click();
   await expect(lower).toHaveAttribute('aria-pressed','true');
   await page.locator('#open-diffraction').click();await expect(page.locator('#dp-status')).toContainText('预览暂停');
   await raise.click();await expect(preview).toHaveAttribute('data-illumination','lit',{timeout:20000});
   await expect(page.locator('#dp-status')).not.toContainText('预览暂停');
+  await expect(page.locator('#dp-grid')).toHaveText(/^全板 \d+ × \d+/);
+  await expect(page.locator('#dp-fit-gray')).toBeEnabled();
+  await expect(page.locator('#dp-fit-gray')).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -660,6 +674,8 @@ test('Lab heights: independent Z stage in cm, stage elevation, fixed beam and sn
   await page.setViewportSize({width:1062,height:956});await page.goto('http://127.0.0.1:4173/');
   await expect(page.locator('#readout')).toContainText('样品中心：0, 1380, 0');
   await expect(page.locator('#target-summary')).toContainText('相对光束高度 0 mm');
+  await expect(page.locator('.scene-label-layer')).toBeVisible();
+  await page.locator('#camera-illumination').click();
   await expect(page.locator('.scene-label-layer')).toBeHidden();
   await page.locator('#coordinate-diagnostics').check();
   await expect(page.locator('.scene-label-layer')).toBeVisible();

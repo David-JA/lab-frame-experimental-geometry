@@ -3,13 +3,22 @@ import assembly from '../examples/experimental-setup/assembly.json';
 import experiment_state from '../examples/experimental-setup/experiment_state.json';
 import { load_scene, type SceneConfig } from './core';
 import { setRotaryElevation } from './core/rotary-elevation';
+import { detectorSupport } from './core/detector-support';
 import { withAprilParameters } from './diffraction/presets';
 import { samplePresetShape } from './diffraction/sample-models';
 export const example_config = ():SceneConfig => load_scene({schema_version:1,devices,assembly,experiment_state}).save_state();
 
 // Drawing dimensions, tape-survey installation heights and synthetic parts share one snapshot.
 export function lab_height_config():SceneConfig {
-  return withAprilParameters(labAssembly());
+  const c=withAprilParameters(labAssembly()),support=detectorSupport(c,c.diffraction!.detector_id)!;
+  c.assembly.lab_rails={
+    rotary_id:c.assembly.sample_mount!.rotary_id,support_id:support.device.id,
+    panel_zero_y_mm:support.frame.mount.position_mm[1],middle_z:0,middle_y:0,camera_z:0,camera_y:0,
+  };
+  support.device.description='深蓝底架带动三条纵轨横移。左为平板，中间预留 PILATUS，右为成像相机。';
+  support.device.visual.color='#28516f';
+  c.devices.devices.find(d=>d.id===c.assembly.lab_rails!.rotary_id)!.visual.color='#b9c5ce';
+  return load_scene(c).save_state();
 }
 
 /** Mechanical height preset before any beamline panel calibration is applied. */

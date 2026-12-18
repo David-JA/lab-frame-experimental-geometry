@@ -51,6 +51,15 @@ summary:hover{color:var(--accent)}
 .parameter-name{padding:3px 0;color:#46535e;font-size:13px}
 .motion-runner{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) 48px;gap:6px;align-items:center;margin:6px 0}
 .motion-runner select{min-width:0;width:100%;padding:6px 4px;font-size:12px}
+.rail-controls{font-size:12px;line-height:1.55;font-variant-numeric:tabular-nums}
+.rail-controls p{margin:6px 0 10px}
+.rail-stops,.rail-link:not([hidden]){display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.rail-stops button,.rail-link button,.rail-seat>button{flex:auto;font-size:12px;padding:5px 6px}
+.rail-stops button[aria-pressed=true]{background:#e2f5f1;border-color:var(--accent);color:#005a57}
+.rail-seat{padding:8px 0;border-top:1px solid var(--line)}
+.rail-seat summary,.rail-seat strong{font-weight:600;font-size:13px}
+.rail-link .parameter{flex:1 1 150px;min-width:0}
+.rail-warning{color:#953e08;background:#fff4dd;padding:6px}
 .motion-speed{display:flex;align-items:center;min-width:0;border:1px solid #c8d4dc;border-radius:6px;background:#fff;overflow:hidden}
 .motion-speed input{width:100%;min-width:0;border:0;padding:7px 4px;font-size:13px}
 .motion-speed span{font-size:11px;white-space:nowrap;padding-right:4px;color:var(--muted)}

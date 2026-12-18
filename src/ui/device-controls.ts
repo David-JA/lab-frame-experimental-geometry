@@ -1,6 +1,7 @@
 import type { Scene, SceneConfig, Device, Frame, Vec3, DirectionType } from '../core';
 import { direction, point, toQuat } from '../core/math';
-import { SingleAxisMotion, type MotionAxis } from './single-axis-motion';
+import { SingleAxisMotion } from './single-axis-motion';
+import { railControls,type ControlAxis } from './rail-controls';
 import { detectorSupport } from '../core/detector-support';
 import { setRotaryElevation } from '../core/rotary-elevation';
 
@@ -146,7 +147,8 @@ export class DeviceControls {
       if(c.assembly.sample_mount?.sample_id===d.id)text('p','默认装样以滑台顶面为基准，样品坐标原点位于样品中心。换样沿局部 Z 更新安装位置，并保留手动设置的安装偏移。',placement,'small');
       const positionInfo=text('p','',placement,'position-info');
       this.#refresh.push(()=>{const a=readFrame();positionInfo.textContent='安装参考点 · LAB ('+xyz(point(scene.get_frame_transform('LAB',a.parent).matrix,reference(a)))+') mm';});
-      if(d.type==='detector_support')text('p','沿 LAB 的 X / Z 双轴轨道定位；高度 Y 保持安装值。平板随架移动，倾角与架内偏移保留。',placement,'small');
+      const bank=c.assembly.lab_rails?.support_id===d.id,table=c.assembly.lab_rails?.rotary_id===d.id;
+      if(d.type==='detector_support')text('p',bank?'X 使三座一起横移，Z 只移动平板。这里显示支架的绝对 LAB 坐标。':'沿 LAB 的 X / Z 双轴轨道定位；高度 Y 保持安装值。平板随架移动，倾角与架内偏移保留。',placement,'small');
       if(calibratedPanel){
         const calibration=text('p','',placement,'position-info');
         this.#refresh.push(()=>{const relative=scene.get_frame_transform(panelSupport?.frame.id??anchor.parent,d.output_frame).matrix;calibration.textContent=(panelSupport?'架内偏移':'相对 '+anchor.parent+' 偏移')+' ('+xyz(point(relative,[0,0,0]))+') mm；安装四元数 ('+toQuat(relative).map(fmt).join(', ')+')';});
@@ -162,7 +164,7 @@ export class DeviceControls {
       });
       if(d.type==='rotary'&&d.visual.shape==='box'){
         const appearance=detail('appearance-'+d.id,'柱体外观 · mm',placement,true,'sub-block');
-        text('p','高度包含底部圆盘，只改变外观；柱顶安装面保持不变。整体升降请使用'+(d.elevation?'运动调整中的台面升高':'上方安装 Y')+'；不新增运动轴。',appearance,'small');
+        text('p',(table?'高度包含导轨和滑座':'高度包含底部圆盘')+'，只改变外观；柱顶安装面保持不变。整体升降请使用'+(d.elevation?'运动调整中的台面升高':'上方安装 Y')+'；不新增运动轴。',appearance,'small');
         number('高度 / mm',deviceName(d)+' · 柱体高度 / mm',()=>scene.save_state().devices.devices.find(x=>x.id===d.id)!.visual.size_mm[1],appearance,value=>{
           const next=scene.save_state(),visual=next.devices.devices.find(x=>x.id===d.id)!.visual;
           const offset=visual.offset_mm??[0,0,0],top=offset[1]+visual.size_mm[1]/2;
@@ -174,8 +176,8 @@ export class DeviceControls {
         const baseInfo=text('p','',placement,'position-info');baseInfo.dataset.integratedBase=d.id;
         this.#refresh.push(()=>{const axis=scene.get_axis(d.id);baseInfo.textContent='XY 固定基座 · θ 中心 · LAB ('+xyz(point(scene.get_frame_transform('LAB',axis.frame).matrix,axis.point_mm))+') mm';});
       }
-      const motion=detail('motion-'+d.id,members.length>1?'一体台运动 · θ / X / Y':'运动调整'+(f.motion.kind==='fixed'?' · 随上级装置移动':''),body,true,'parameter-block');
-      const axes:MotionAxis[]=[];
+      const motion=detail('motion-'+d.id,bank?'下游三机位 · mm':members.length>1?'一体台运动 · θ / X / Y':'运动调整'+(f.motion.kind==='fixed'?' · 随上级装置移动':''),body,true,'parameter-block');
+      const axes:ControlAxis[]=[];
       if(d.elevation){
         const e=d.elevation;
         const baseTop=e.base_mount_y_mm+(d.visual.offset_mm?.[1]??0)+d.visual.size_mm[1]/2;
@@ -192,7 +194,7 @@ export class DeviceControls {
         const group=members.length>1?detail('part-'+member.id,member.type==='theta'?'θ 旋转':'XY 平移 · 内部行程',motion,true,'sub-block'):motion;
         group.dataset.devicePart=member.id;
         const joints=mf.motion.kind==='six_dof'?mf.motion.joints:'joint' in mf.motion?[mf.motion.joint]:mf.motion.kind==='xy_translation'?mf.motion.joints:[];
-        if(!joints.length)text('p','没有可调运动，随上级坐标系移动。',group,'small');
+        if(!joints.length&&!bank)text('p','没有可调运动，随上级坐标系移动。',group,'small');
         for(const [index,id] of joints.entries()){
           const j=c.assembly.joints.find(j=>j.id===id)!;
           const centimeters=member.type==='z_stage',scale=centimeters?10:1,unit=centimeters?'cm':j.unit==='deg'?'°':j.unit;
@@ -219,10 +221,15 @@ export class DeviceControls {
           if(centimeters)text('p',(j.limits?'可调高度'+j.limits.map(v=>fmt(v/scale)).join('–')+' cm':'未配置高度范围')+'，指上下安装面间距。',group,'small');
         }
       }
+      if(bank||table)railControls(scene,motion,table,axes,this.edit,()=>this.pauseMotion(),this.#refresh);
       if(axes.length){
         const bar=document.createElement('div');bar.className='motion-runner';bar.dataset.device=d.id;
         const axisSelect=document.createElement('select');axisSelect.setAttribute('aria-label','连续运动轴');
         for(const axis of axes)axisSelect.add(new Option(axis.label,axis.id));
+        if(bank)this.#refresh.push(()=>{
+          axes.forEach((axis,i)=>axisSelect.options[i].disabled=axis.available?.()===false);
+          if(axisSelect.selectedOptions[0]?.disabled)axisSelect.selectedIndex=0;
+        });
         const speedBox=document.createElement('label');speedBox.className='motion-speed';
         const speed=document.createElement('input');speed.type='text';speed.inputMode='decimal';speed.value='+1';speed.setAttribute('aria-label','连续运动速度');
         const unit=document.createElement('span');unit.textContent=axes[0].unit+'/s';speedBox.append(speed,unit);
@@ -238,7 +245,8 @@ export class DeviceControls {
           const applied=this.edit(()=>{
             const next=scene.save_state();
             axes.forEach((axis,i)=>{
-              if(d.elevation&&axis.id===d.id+'.elevation')setRotaryElevation(next,d.id,resetTargets[i]);
+              if(axis.reset)axis.reset(next);
+              else if(d.elevation&&axis.id===d.id+'.elevation')setRotaryElevation(next,d.id,resetTargets[i]);
               else next.experiment_state.joints[axis.id]=resetTargets[i];
             });
             scene.restore_state(next);
@@ -252,7 +260,9 @@ export class DeviceControls {
         speed.oninput=()=>{this.pauseMotion('速度已修改，点击开始继续。');speed.removeAttribute('aria-invalid');};
         toggle.onclick=()=>{
           if(this.#motion.running){this.pauseMotion();return;}
-          const started=this.#motion.start(axes.find(a=>a.id===axisSelect.value)!,Number(speed.value));
+          const selected=axes.find(a=>a.id===axisSelect.value)!;
+          if(selected.available?.()===false)return;
+          const started=this.#motion.start(selected,Number(speed.value));
           speed.toggleAttribute('aria-invalid',!started&&(!Number.isFinite(Number(speed.value))||Number(speed.value)===0));
           if(speed.hasAttribute('aria-invalid'))speed.setAttribute('aria-invalid','true');
         };
@@ -297,10 +307,12 @@ export class DeviceControls {
           scene.restore_state(next);
         });orientation.append(apply);
       }
-      if(f.motion.kind==='fixed'&&!d.elevation)motion.hidden=true;
+      if(f.motion.kind==='fixed'&&!axes.length)motion.hidden=true;
       body.prepend(motion);
       if(crystal)body.prepend(crystal);
-      const convention=d.type==='detector_support'?'在固定位置栏沿 LAB X/Z 双轴平移；支撑架坐标轴始终与 LAB 对齐，平板的架内标定位姿不随定位改变。':f.motion.kind==='six_dof'?'XYZ 是 '+f.parent+' 中的平移（mm）；UVW 分别绕该坐标系的固定 X、Y、Z 轴转动（°），按 U→V→W 的演示约定组合。':
+      const convention=bank?'共用横轨读数增大向 LAB −X，三座同步横移。各座纵轨和升降独立。平板保留架内标定位姿。':
+        table?'横轨读数增大向 LAB +X，1089 mm 时 φ 轴位于默认光路竖直面。升降带动上装，φ 仅转动台面及上装。':
+        d.type==='detector_support'?'在固定位置栏沿 LAB X/Z 双轴平移；支撑架坐标轴始终与 LAB 对齐，平板的架内标定位姿不随定位改变。':f.motion.kind==='six_dof'?'XYZ 是 '+f.parent+' 中的平移（mm）；UVW 分别绕该坐标系的固定 X、Y、Z 轴转动（°），按 U→V→W 的演示约定组合。':
         members.length>1?'θ 绕 '+f.parent+' 中配置的轴旋转，带动 XY 滑台及样品；X/Y 是一体台内部平移行程。旋转正方向遵循右手定则。':
         f.motion.kind==='revolute'?'绕 '+f.parent+' 中配置的轴旋转，正方向遵循右手定则；下游装配随之转动。':
         f.motion.kind==='xy_translation'?'X/Y 沿 '+f.parent+' 中配置的两条轴平移；不改变安装零位。':

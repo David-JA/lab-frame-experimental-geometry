@@ -556,6 +556,57 @@ test('Appearance: column height is geometry-only, compact assembly and review vi
   await page.screenshot({path:'artifacts/appearance-mobile.png'});expect(errors).toEqual([]);
 });
 
+test('Lab rails: linked positions, independent stations, travel and reset',async({page})=>{
+  test.setTimeout(90000);
+  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto('http://127.0.0.1:4173/');
+  const read=async()=> (await state(page)).snapshot as SceneConfig;
+  const support=async()=> (await read()).assembly.frames.find(f=>f.id==='D_support')!.mount.position_mm;
+  const motor=(id:string)=>page.locator('[data-rail="'+id+'"]');
+  const enter=async(id:string,n:number)=>{await motor(id).fill(String(n));await motor(id).press('Tab');};
+  await page.locator('#camera-all').click();await checkViewer(page);
+  await page.screenshot({path:'artifacts/lab-rails.png'});
+  // Click the exposed carriage and camera pedestal in the fixed 1600 × 1000 panorama.
+  const canvas=page.locator('#viewport canvas');
+  await canvas.click({position:{x:371,y:451}});
+  await expect(page.locator('#devices')).toHaveAttribute('data-selected-device','rotary');
+  await canvas.click({position:{x:811,y:386}});
+  await expect(page.locator('#devices')).toHaveAttribute('data-selected-device','detector_support');
+  const card=page.locator('#motion-detector_support'),reset=card.locator('[data-action=reset-motion]');
+  const z=(await support())[2];
+  await expect(motor('panel_z')).toBeDisabled();
+  await card.getByText('PDF 450',{exact:true}).click();expect((await support())[0]).toBe(200);
+  await card.getByText('相机 -465',{exact:true}).click();expect((await support())[0]).toBe(1115);
+  await page.locator('#camera-all').click();
+  await page.screenshot({path:'artifacts/lab-rails-camera.png'});
+  await reset.click();expect((await support())[2]).toBe(z);
+  await card.getByRole('spinbutton',{name:'平板当前位置读数 / mm'}).fill('650');
+  await card.getByText('关联',{exact:true}).click();
+  await expect(motor('panel_z')).toBeEnabled();expect((await support())[2]).toBe(z);
+  await enter('panel_z',1000);expect((await support())[2]).toBeCloseTo(z-350);
+  await enter('panel_y',50);expect((await support())[1]).toBe(1430);
+  await enter('bank_x',651);await expect(motor('bank_x')).toHaveAttribute('aria-invalid','true');
+  expect((await support())[0]).toBe(0);
+  await card.getByText('右 · 成像相机').click();await enter('camera_z',-1000);
+  const saved=await read();await applyConfig(page,saved);expect(await read()).toEqual(saved);
+  await openDevice(page,'detector_support');await reset.click();
+  expect(await support()).toEqual([0,1380,z+650]);
+  await card.getByText('解除关联').click();await expect(motor('panel_z')).toBeDisabled();
+  await openDevice(page,'rotary');await page.locator('#camera-apparatus').click();
+  await page.screenshot({path:'artifacts/lab-rails-stage.png'});
+  await enter('sample_x',1199);
+  const runner=page.locator('#motion-rotary .motion-runner');
+  await runner.locator('select').selectOption('rail.sample_x');await runner.locator('input').fill('100');
+  await runner.locator('button').click();await expect(motor('sample_x')).toHaveValue('1200');
+  await expect(runner.locator('button')).toHaveText('开始');
+  await page.locator('#motion-rotary [data-action=reset-motion]').click();await expect(motor('sample_x')).toHaveValue('1089');
+  await page.setViewportSize({width:390,height:844});await openDevice(page,'detector_support');
+  await page.locator('#camera-all').click();await checkViewer(page);
+  await page.screenshot({path:'artifacts/lab-rails-mobile.png',fullPage:true});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  expect(errors).toEqual([]);
+});
+
 test('Lab heights: independent Z stage in cm, stage elevation, fixed beam and snapshot restore',async({page})=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
   await page.setViewportSize({width:1062,height:956});await page.goto('http://127.0.0.1:4173/');

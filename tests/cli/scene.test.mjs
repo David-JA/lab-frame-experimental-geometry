@@ -1,11 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {existsSync,readFileSync} from 'node:fs';
+import {existsSync,readFileSync,writeFileSync} from 'node:fs';
 import Ajv from 'ajv';
 import {create,read,input,path,run,schemas} from './helpers.mjs';
 
 const near=(x,y)=>assert.ok(Math.abs(x-y)<1e-10,JSON.stringify({x,y}));
 const base=create();
+test('lab rails survive CLI edits and reject support travel violations atomically',()=>{
+  const source=create('lab-rails',input('lab-start',{preset:'lab'}));
+  const c=read(source);assert.ok(c.assembly.lab_rails);
+  c.assembly.lab_rails.panel_zero_z_mm=1900;
+  const linked=path('bound.json');writeFileSync(linked,JSON.stringify(c));
+  const support=(x_mm,z_mm)=>input('rail-change',{support:{id:'detector',x_mm,z_mm}});
+  const target=path('rail-edit');
+  run(['edit',linked,support(200,900),'--out',target]);
+  const after=read(path('rail-edit/scene.json'));
+  assert.deepEqual(after.assembly.lab_rails,c.assembly.lab_rails);
+  assert.deepEqual(after.assembly.frames.find(f=>f.id==='D_support').mount.position_mm,[200,1380,900]);
+  for(const [x,z] of [[-1,900],[1301,900],[200,899]]){
+    run(['edit',linked,support(x,z),'--out',path('rejected-rail')],2);
+    assert.equal(existsSync(path('rejected-rail')),false);
+  }
+});
 test('envelope, saved scene, hand-computed axes, nominal detector and CLI query',()=>{
   run(['--version']);run(['--help']);
   const r=run(['inspect',base,'examples/cli/query.json']).summary;

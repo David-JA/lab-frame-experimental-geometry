@@ -569,6 +569,18 @@
         "beam": {
           "$ref": "#/$defs/axis"
         },
+        "lab_rails": {
+          "type": "object", "additionalProperties": false,
+          "required": ["rotary_id", "support_id", "panel_zero_y_mm", "middle_z", "middle_y", "camera_z", "camera_y"],
+          "properties": {
+            "rotary_id": {"type": "string", "minLength": 1},
+            "support_id": {"type": "string", "minLength": 1},
+            "panel_zero_y_mm": {"type": "number"},
+            "panel_zero_z_mm": {"type": "number"},
+            "middle_z": {"type": "number"}, "middle_y": {"type": "number"},
+            "camera_z": {"type": "number"}, "camera_y": {"type": "number"}
+          }
+        },
         "sample_mount": {
           "type": "object",
           "additionalProperties": false,

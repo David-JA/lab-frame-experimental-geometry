@@ -4,6 +4,8 @@ import { groupSceneLabels, labelPresentation, overlaps, placeLabels, SceneLabels
 import { viewPolicy } from '../src/viewer/view-policy';
 import { GeometryViewer } from '../src/viewer/viewer';
 import { load_scene, type Vec3 } from '../src/core';
+import { setRail,linkPanelReading } from '../src/core/lab-rails';
+import { setRotaryElevation } from '../src/core/rotary-elevation';
 import { example_config, lab_height_config } from '../src/example';
 import { samplePresetShape } from '../src/diffraction/sample-models';
 import { withSampleShape } from '../src/diffraction/presets';
@@ -196,13 +198,13 @@ describe('viewer display integration',()=>{
     const geometry=load_scene(lab_height_config());geometry.set_joint_value('hexapod.y',0);geometry.set_joint_value('z_stage.z',150);viewer=new GeometryViewer(host as unknown as HTMLElement);viewer.update(geometry);
     const part=(id:string,name='body')=>{let mesh:Mesh|undefined;viewer!.scene.traverse(o=>{if(o instanceof Mesh&&o.userData.deviceId===id&&o.userData.bodyPart===name)mesh=o;});expect(mesh).toBeDefined();return mesh!;};
     const bounds=(id:string,name='body')=>new Box3().setFromObject(part(id,name));
-    const column=bounds('rotary'),base=bounds('rotary','rotary-base');
-    expect(base.min.y).toBeCloseTo(0,8);expect(base.max.y).toBeCloseTo(20,8);
-    expect(column.min.y).toBeCloseTo(base.max.y,8);expect(column.max.y).toBeCloseTo(688,8);
+    const column=bounds('rotary'),base=bounds('rotary','sample-rail');
+    expect(base.min.y).toBeCloseTo(0,8);expect(base.max.y).toBeCloseTo(62,8);
+    expect(column.min.y).toBeCloseTo(bounds('rotary','turntable').max.y,8);expect(column.max.y).toBeCloseTo(688,8);
     expect(part('rotary','rotary-base').geometry.type).toBe('CylinderGeometry');
     expect(bounds('hexapod','lower-adapter').min.y).toBeCloseTo(688,8);expect(bounds('hexapod','lower-adapter').max.y).toBeCloseTo(703,8);
-    expect(column.getSize(new Vector3()).toArray()).toEqual([450,668,450]);
-    expect(base.getSize(new Vector3()).y).toBeCloseTo(20,8);
+    expect(column.getSize(new Vector3()).toArray()).toEqual([450,24,450]);
+    expect(base.getSize(new Vector3()).x).toBeCloseTo(1920,8);
     expect(base.clone().union(column).max.y-base.min.y).toBeCloseTo(688,8);
     expect(bounds('hexapod','lower-disc').min.y).toBeCloseTo(703,8);expect(bounds('hexapod','lower-disc').max.y).toBeCloseTo(733,8);
     // Mesh vertices are Float32; the 18.2 mm drawing thickness is not exactly representable.
@@ -420,6 +422,56 @@ describe('viewer display integration',()=>{
     expect(geometry.save_state().assembly).toEqual(before.assembly);
     expect(viewer.diagnostics().max_world_matrix_error).toBeLessThan(1e-8);
   });
+  it('moves each rail layer independently, retaining meshes through motion',()=>{
+    const c=lab_height_config(),scene=load_scene(c);
+    viewer=new GeometryViewer(host as unknown as HTMLElement);viewer.update(scene);
+    function body(part:string,id='detector_support'){
+      let result:Mesh|undefined;
+      viewer!.scene.traverse(o=>{if(o instanceof Mesh&&o.userData.deviceId===id&&o.userData.bodyPart===part)result=o;});
+      return result!;
+    }
+    const fixed=body('bank-rail'),sled=body('carriage','rotary'),lower=body('sample-rail','rotary');
+    const before=[fixed,lower,sled].map(m=>m.matrixWorld.clone());
+    const pos=(m:Mesh)=>new Vector3().setFromMatrixPosition(m.matrixWorld);
+    const initial=pos(body('panel-cap'));
+    linkPanelReading(c,650);
+    setRail(c,'sample_x',0);setRotaryElevation(c,'rotary',100);c.experiment_state.joints['rotary.phi']=90;
+    setRail(c,'bank_x',-465);setRail(c,'panel_z',1000);setRail(c,'panel_y',-50);
+    setRail(c,'middle_z',-1000);setRail(c,'middle_y',50);setRail(c,'camera_z',1000);
+    scene.restore_state(c);viewer.update(scene);
+    expect(body('bank-rail')).toBe(fixed);expect(body('carriage','rotary')).toBe(sled);
+    expect(fixed.matrixWorld.equals(before[0])).toBe(true);expect(lower.matrixWorld.equals(before[1])).toBe(true);
+    expect(sled.matrixWorld.equals(before[2].setPosition(-1089,139,0))).toBe(true);
+    const platter=body('body','rotary');
+    expect(platter.matrixWorld.elements[0]).toBeCloseTo(0);
+    expect(new Box3().setFromObject(platter).max.y).toBeCloseTo(770);
+    expect(pos(body('panel-cap')).sub(initial).toArray()).toEqual([1115,-50,-350]);
+    expect(pos(body('middle-cap')).toArray()).toEqual([557.5,1067,3025]);
+    expect(pos(body('camera-head')).toArray()).toEqual([0,1380,1001]);
+    expect(pos(body('camera-carriage')).y).toBe(388);
+    expect(pos(body('middle-carriage')).y).toBe(388);
+    expect(pos(body('panel-carriage')).y).toBe(388);
+    expect(pos(body('camera-rail')).z).toBe(1950);
+    expect(body('camera-aperture').userData.deviceId).toBe('detector_support');
+    for(const [d,dx] of [[650,0],[450,200],[-465,1115],[-650,1300]]){
+      setRail(c,'bank_x',d);scene.restore_state(c);viewer.update(scene);
+      expect(pos(body('panel-cap')).x).toBe(dx);
+      expect(pos(body('middle-cap')).x).toBe(dx-557.5);
+      expect(pos(body('camera-head')).x).toBe(dx-1115);
+      expect(fixed.matrixWorld.equals(before[0])).toBe(true);
+    }
+    for(const key of ['panel','middle','camera'] as const){
+      const cap=body(key+'-cap'),others=['panel','middle','camera'].filter(k=>k!==key).map(k=>body(k+'-cap'));
+      const positions=others.map(pos);
+      for(const sign of [-1,1] as const){
+        setRail(c,`${key}_z`,sign*1000);setRail(c,`${key}_y`,sign*50);
+        scene.restore_state(c);viewer.update(scene);
+        expect(pos(cap).y).toBe(1017+sign*50);
+        expect(pos(cap).z).toBeCloseTo((key==='panel'?initial.z+650:2025)-sign*1000);
+        expect(others.map(pos)).toEqual(positions);
+      }
+    }
+  });
   it('keeps detector support hardware outside the calibrated panel and preserves its physical plane',()=>{
     for(const tilted of [false,true]){
       const config=lab_height_config();
@@ -432,7 +484,8 @@ describe('viewer display integration',()=>{
       viewer=new GeometryViewer(host as unknown as HTMLElement);viewer.update(geometry);
       const bodies:Mesh[]=[];viewer.scene.traverse(o=>{if(o instanceof Mesh&&o.userData.deviceId)bodies.push(o);});
       const panel=bodies.find(o=>o.userData.deviceId==='detector'&&o.userData.bodyPart==='body')!,panelBounds=new Box3().setFromObject(panel);
-      const support=bodies.filter(o=>o.userData.deviceId==='detector_support');expect(support).toHaveLength(3);
+      const support=bodies.filter(o=>o.userData.deviceId==='detector_support');
+      expect(support.map(o=>o.userData.bodyPart)).toEqual(expect.arrayContaining(['bank-rail','panel-cap','panel-bracket','support-post']));
       for(const part of support)expect(new Box3().setFromObject(part).intersectsBox(panelBounds),part.userData.bodyPart).toBe(false);
       const bracket=new Box3().setFromObject(support.find(o=>o.userData.bodyPart==='panel-bracket')!);
       expect(bracket.min.z-panelBounds.max.z).toBeCloseTo(2,5);

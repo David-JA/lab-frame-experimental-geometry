@@ -30,7 +30,7 @@ const xyz=(v:number[])=>v.map(fmt).join(', ');
 function status(message:string,error=false){for(const id of ['status','drawer-status']){byId(id).textContent=message;byId(id).classList.toggle('error',error);}}
 function fail(error:unknown){
   const message=error instanceof SceneError?(error.code==='INVALID_QUATERNION'?'晶体取向未应用：四个分量的平方和需要等于 1。':error.message.includes('Target indices cannot be zero')?'观察方向未应用：三个指标不能同时为 0。':JSON.stringify(error.toJSON())):error instanceof SyntaxError?'配置尚未载入：文件内容不是有效的 JSON。':String(error);
-  status(message,true);
+  status(error instanceof SceneError&&error.code==='INVALID_RAIL'?error.message:message,true);
 }
 function change(action:()=>void,input?:HTMLInputElement,automatic=false):boolean{
   if(!automatic)deviceControls?.pauseMotion('已手动修改参数，已暂停。');

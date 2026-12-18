@@ -5,6 +5,8 @@ import { effectiveDiffraction } from '../diffraction/model';
 import { samplePreset } from '../diffraction/sample-models';
 import { point, direction, unit } from '../core/math';
 import { detectorSupport } from '../core/detector-support';
+import { railFrames,illustrativeBed } from '../core/lab-rails';
+import { detectorPlatform,railStructure,samplePlatform,type PoseRails } from './platforms';
 import { SceneLabels, type SceneLabel, type LabelRole } from './scene-labels';
 import { viewPolicy, type ViewerCallbacks, type CameraPreset, type ViewerView } from './view-policy';
 import { Linkages } from './linkages';
@@ -43,6 +45,7 @@ export class GeometryViewer {
   #settingCamera=false;
   #annotationUnit=1;
   #mechanics=new Linkages();
+  #railPoses:PoseRails[]=[];
   #labels:SceneLabels;#labelEntries:SceneLabel[]=[];
   #observer:ResizeObserver;
   #grid:THREE.GridHelper;
@@ -200,14 +203,37 @@ export class GeometryViewer {
     for(const panel of this.#activePanels)panel.mesh.visible=!close;
     if(!macro){
       this.controls.minDistance=0;
-      this.camera.near=1;this.camera.far=10000;this.camera.updateProjectionMatrix();
+      this.camera.near=1;this.camera.far=this.#railPoses.length?50000:10000;this.camera.updateProjectionMatrix();
     }
     this.#invalidate();
+  }
+  // Centre the sloping assembly between the four frustum planes. Fitting its
+  // world box instead would waste most of the upper half of the viewport.
+  #fitPlatforms(bounds:THREE.Box3,approach:THREE.Vector3,include:(body:Body)=>boolean){
+    const eye=approach.normalize(),right=new THREE.Vector3().crossVectors(this.camera.up,eye).normalize();
+    const up=new THREE.Vector3().crossVectors(eye,right);
+    const vertical=Math.tan(THREE.MathUtils.degToRad(this.camera.getEffectiveFOV()/2))*.81;
+    const horizontal=vertical*this.camera.aspect*1.11;
+    const center=bounds.getCenter(new THREE.Vector3()),corner=new THREE.Vector3();
+    let left=-Infinity,bottom=-Infinity,top=-Infinity,end=-Infinity;
+    for(const {mesh} of this.#bodies.filter(include)){
+      const {min,max}=mesh.geometry.boundingBox!;
+      for(const x of [min.x,max.x])for(const y of [min.y,max.y])for(const z of [min.z,max.z]){
+        corner.set(x,y,z).applyMatrix4(mesh.matrixWorld).sub(center);
+        const u=corner.dot(right),v=corner.dot(up),depth=corner.dot(eye);
+        left=Math.max(left,depth-u/horizontal);end=Math.max(end,depth+u/horizontal);
+        bottom=Math.max(bottom,depth-v/vertical);top=Math.max(top,depth+v/vertical);
+      }
+    }
+    const distance=Math.max(left+end,top+bottom)/2;
+    center.addScaledVector(right,(end-left)*horizontal/2).addScaledVector(up,(top-bottom)*vertical/2+distance*vertical*.04);
+    this.#placeCamera(center,distance,eye);
   }
   reset_camera(){
     this.#setScope('all');
     const box=this.#bodyBounds();
     if(box.isEmpty()){this.camera.position.set(950,640,1450);this.controls.target.set(0,180,400);this.controls.update();}
+    else if(this.#railPoses.length)this.#fitPlatforms(box,new THREE.Vector3(-1.75,1.05,-.9),()=>true);
     else{const sphere=box.getBoundingSphere(new THREE.Sphere());this.#fitCamera(sphere.center,Math.max(sphere.radius,20));}
   }
   focus_sample(){this.#setScope('sample');this.#fitCamera(vector(this.#sampleFocus),this.#sampleRadius);this.#labels.render(this.camera);}
@@ -262,12 +288,18 @@ export class GeometryViewer {
   focus_apparatus(){
     this.#setScope('apparatus');
     const detectors=new Set(this.#config?.devices.devices.filter(d=>d.type==='detector'||d.type==='detector_support').map(d=>d.id));
-    const box=this.#bodyBounds(body=>!detectors.has(body.id));
+    const include=({id}:Body)=>!detectors.has(id);
+    const box=this.#bodyBounds(include);
     if(box.isEmpty())return;
+    if(this.#railPoses.length){
+      this.#fitPlatforms(box,new THREE.Vector3(-.85,.75,-1.45),include);
+      this.#labels.render(this.camera);return;
+    }
     const sphere=box.getBoundingSphere(new THREE.Sphere());this.#fitCamera(sphere.center,Math.max(sphere.radius,20),new THREE.Vector3(1.45,.62,-1));this.#labels.render(this.camera);
   }
   resize(){const w=this.container.clientWidth,h=this.container.clientHeight;this.camera.aspect=w/Math.max(h,1);this.camera.updateProjectionMatrix();this.renderer.setSize(w,h,false);
     if(w&&h&&this.#preset==='macro')this.focus_illumination(true);
+    if(w&&h&&this.#railPoses.length&&this.#preset==='all')this.reset_camera();
     this.#invalidate();
   }
   #clear(group:THREE.Group){
@@ -296,17 +328,18 @@ export class GeometryViewer {
     const [x,y,z]=d.visual.size_mm;
     const finish:Finish=d.type==='hexapod'||d.type==='detector_support'||d.type==='theta'||d.type==='xy'?'alloy':d.type==='z_stage'?'graphite':d.crystal?'specimen':'coated';
     const material=surfaceMaterial(finish,d.visual.color,this.#brush);
-    const register=(frame:string,geometry:THREE.BufferGeometry,mat:THREE.MeshStandardMaterial,position:Vec3,part:string,rotation?:THREE.Quaternion)=>{
-      this.#finishes.apply(d,part,geometry,mat);
+    const register=(frame:string|THREE.Group,geometry:THREE.BufferGeometry,mat:THREE.MeshStandardMaterial,position:Vec3,part:string,rotation?:THREE.Quaternion)=>{
+      if(typeof frame==='string')this.#finishes.apply(d,part,geometry,mat);
       if(rotation)geometry.applyQuaternion(rotation);
       const mesh=new THREE.Mesh(geometry,mat);mesh.position.copy(vector(position));
       const edges=new THREE.LineBasicMaterial({color:0x4b545b,transparent:true,opacity:.24,toneMapped:false});
       mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry,25),edges));mesh.userData.deviceId=d.id;mesh.userData.bodyPart=part;
-      if(part==='support-carriage'||part==='rotary-base'){
+      if(part==='support-carriage'||(part==='rotary-base'&&typeof frame==='string')||part==='sample-rail'||part==='rail-foot'){
         const shadow=contactFootprint();
         this.#root.add(shadow);this.#feet.push({base:mesh,shadow});
       }
-      this.#groups.get(frame)!.add(mesh);this.#bodies.push({id:d.id,mesh,color:mat.color.clone(),edges});return mesh;
+      const parent=typeof frame==='string'?this.#groups.get(frame)!:frame;
+      parent.add(mesh);this.#bodies.push({id:d.id,mesh,color:mat.color.clone(),edges});return mesh;
     };
     if(sampleShape){
       const [width,depth,height]=sampleShape.size_mm;
@@ -323,6 +356,11 @@ export class GeometryViewer {
       const mounted=vector(position).applyQuaternion(rotation).add(vector(f.mount.position_mm));
       return register(f.parent,geometry,mat,mounted.toArray() as Vec3,part,rotation);
     };
+    const rails=this.#config!.assembly.lab_rails;
+    if(rails?.rotary_id===d.id){
+      this.#railPoses.push(samplePlatform(this.#groups.get('LAB')!,this.#groups.get(d.output_frame)!,d,register,this.#brush));
+      material.dispose();return;
+    }
     if(d.type==='detector_support'){
       // Keep the LAB-aligned hardware behind the full calibrated panel envelope.
       const panels=new THREE.Box3();
@@ -330,6 +368,10 @@ export class GeometryViewer {
         const [width,height,depth]=panel.visual.size_mm,offset=panel.visual.offset_mm??[0,0,0];
         const envelope=new THREE.Box3(new THREE.Vector3(-width/2,-height/2,0),new THREE.Vector3(width/2,height/2,depth));
         envelope.translate(vector(offset)).applyMatrix4(matrix(this.#geometry!.get_frame_transform(d.output_frame,panel.output_frame).matrix));panels.union(envelope);
+      }
+      if(rails?.support_id===d.id){
+        this.#railPoses.push(detectorPlatform(this.#groups.get('LAB')!,this.#groups.get(d.output_frame)!,panels,register,this.#brush));
+        material.dispose();return;
       }
       const center=panels.isEmpty()?new THREE.Vector3():panels.getCenter(new THREE.Vector3());
       const rear=(panels.isEmpty()?20:panels.max.z)+2,postZ=rear+55/2;
@@ -386,6 +428,12 @@ export class GeometryViewer {
     }
     if(d.detector){
       const [nu,nv]=d.detector.pixels,[px,py]=d.detector.pixel_size_mm;
+      if(rails&&detectorSupport(this.#config!,d.id)?.device.id===rails.support_id){
+        for(const side of [-1,1]){
+          const [cx,cy,cz]=position;
+          register(this.#groups.get(d.output_frame)!,new THREE.BoxGeometry(9,y,12),surfaceMaterial('graphite',0x263844,this.#brush),[cx+side*(x-10)/2,cy,cz-z/2],'panel-edge');
+        }
+      }
       const active=new THREE.Mesh(new THREE.PlaneGeometry(nu*px,nv*py),new THREE.MeshBasicMaterial({color:0x3a5267,toneMapped:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
       this.#groups.get(d.output_frame)!.add(active);
       this.#activePanels.push({id:d.id,mesh:active,width:nu*px,height:nv*py});
@@ -396,6 +444,7 @@ export class GeometryViewer {
     }
   }
   #rebuild(c:SceneConfig,p?:DiffractionSettings){
+    this.#railPoses=[];
     this.#clear(this.#mechanics);this.#mechanics.build(c,this.#brush);
     this.#clear(this.#root);this.#groups.clear();this.#axes.clear();this.#bodies=[];this.#activePanels=[];this.#feet=[];this.#config=c;
     const root=new THREE.Group();root.name='LAB';this.#root.add(root);this.#groups.set('LAB',root);
@@ -467,12 +516,16 @@ export class GeometryViewer {
     const changedSample=this.#diffraction?.sample_id!==p?.sample_id;
     const changedShape=this.#scope==='macro'&&JSON.stringify(this.#diffraction?.sample_shape)!==JSON.stringify(p?.sample_shape);
     this.#diffraction=p;
-    const key=JSON.stringify([c.devices,c.assembly,p?.sample_id,p?.sample_shape]);
+    const key=JSON.stringify([c.assembly.lab_rails?railStructure(c):[c.devices,c.assembly],p?.sample_id,p?.sample_shape]);
     this.#policy=viewPolicy(c,this.#view);const {selected,diagnostics,diagnosticPreset,layers,axisDeviceIds}=this.#policy;
     const deviceContext=diagnostics&&(diagnosticPreset==='devices'||diagnosticPreset==='all');
     const primarySample=c.devices.devices.find(d=>d.id===p?.sample_id)??(selected?.crystal?selected:c.devices.devices.find(d=>d.crystal));
     if(primarySample)this.#sampleFocus=geometry.get_sample_point(primarySample.id).position;
     if(this.#key!==key){this.#rebuild(c,p);this.#key=key;}
+    if(c.assembly.lab_rails){
+      const state=railFrames(c);this.#railPoses.forEach(pose=>pose(state));
+    }
+    this.#config=c;
     for(const [id,g]of this.#groups)g.matrix.copy(matrix(geometry.get_local_transform(id)));
     this.#setScope(this.#scope);
     if(close&&!p)this.reset_camera();
@@ -490,7 +543,12 @@ export class GeometryViewer {
       }
     }
     const pb=c.assembly.beam.point_mm,sampleZ=primarySample?geometry.get_sample_point(primarySample.id,'center').position[2]:pb[2];
-    const startZ=Math.min(pb[2]-250,sampleZ-100),endZ=Math.max(pb[2]+1200,sampleZ+100);
+    const startZ=Math.min(pb[2]-250,sampleZ-100);
+    let endZ=Math.max(pb[2]+1200,sampleZ+100);
+    if(c.assembly.lab_rails){
+      const {rails,position}=railFrames(c);
+      endZ=Math.max(endZ,position[2]+50,illustrativeBed.centerZ-rails.camera_z);
+    }
     this.#guide([pb[0],pb[1],startZ],[pb[0],pb[1],endZ],colors.beam);
     if(p){
       const box=new THREE.BoxGeometry(...p.beam_size_mm,endZ-startZ);
@@ -578,6 +636,7 @@ export class GeometryViewer {
         this.#detectorError=Math.max(this.#detectorError,vector(p).applyMatrix4(panel.mesh.matrixWorld).distanceTo(vector(point(t,p))));
     }
     const floor=this.#bodyBounds();
+    this.#grid.scale.setScalar(c.assembly.lab_rails?1.4:1);
     if(!floor.isEmpty())this.#grid.position.set(0,floor.min.y-2,Math.round((floor.max.z+floor.min.z)/200)*100);
     for(const {base,shadow} of this.#feet){
       const bounds=base.geometry.boundingBox!.clone().applyMatrix4(base.matrixWorld);

@@ -81,10 +81,33 @@ test('Macro diagnostics fit the crystal axes and return to rest without mutating
   expect(await state(page)).toEqual(original);
 });
 
+test('Initial view shows apparatus on first load and reload, including narrow screens',async({page})=>{
+  await page.setViewportSize({width:1130,height:1120});
+  await page.goto('http://127.0.0.1:4173/');
+  const verify=async()=>{
+    await expect(page.locator('#camera-apparatus')).toHaveAttribute('aria-pressed','true');
+    await expect(page.locator('#isolation')).toBeEmpty();
+    await checkViewer(page);
+    // Count opaque pixels on the actual WebGL canvas, excluding the CSS backdrop and labels.
+    await expect.poll(()=>page.locator('#viewport canvas').evaluate(el=>{
+      const thumb=document.createElement('canvas');thumb.width=thumb.height=100;
+      const ctx=thumb.getContext('2d')!;
+      ctx.drawImage(el as HTMLCanvasElement,0,0,100,100);
+      return ctx.getImageData(0,0,100,100).data.filter((v,i)=>i%4===3&&v>240).length;
+    })).toBeGreaterThan(300);
+  };
+  await verify();await page.screenshot({path:'artifacts/initial-apparatus.png'});
+  await page.locator('#camera-illumination').click();
+  await expect(page.locator('#camera-illumination')).toHaveAttribute('aria-pressed','true');
+  await page.reload();await verify();
+  await page.setViewportSize({width:390,height:844});await page.reload();await verify();
+  await page.screenshot({path:'artifacts/initial-apparatus-mobile.png'});
+});
+
 test('Macro view wakes on sub-millimetre input and leaves the physical snapshot untouched',async({page})=>{
   await page.goto('http://127.0.0.1:4173/');
   const macro=page.locator('#camera-macro'),canvas=page.locator('#viewport canvas');
-  await expect(page.locator('#camera-illumination')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#camera-apparatus')).toHaveAttribute('aria-pressed','true');
   const config=(await state(page)).snapshot;
   config.diffraction.sample_shape.size_mm=[.0001,.0001,.0001];
   config.diffraction.beam_size_mm=[.0001,.0001];

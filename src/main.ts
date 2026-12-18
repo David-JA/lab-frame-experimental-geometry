@@ -200,5 +200,5 @@ window.addEventListener('pagehide',event=>{
 diffractionPanel=new DiffractionPanel(byId('diffraction-panel'),byId('open-diffraction'),()=>scene,
   next=>applyDiffractionConfig(()=>next,true),next=>change(()=>scene.restore_state(next),undefined,true));
 buildControls();editor.value=JSON.stringify(scene.save_state(),null,2);render();
-if(syntheticExample)viewer?.focus_apparatus();else viewer?.focus_illumination();
+viewer?.focus_apparatus();
 status('配置已加载');

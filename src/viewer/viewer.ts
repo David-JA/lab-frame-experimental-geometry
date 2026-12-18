@@ -297,9 +297,13 @@ export class GeometryViewer {
     }
     const sphere=box.getBoundingSphere(new THREE.Sphere());this.#fitCamera(sphere.center,Math.max(sphere.radius,20),new THREE.Vector3(1.45,.62,-1));this.#labels.render(this.camera);
   }
-  resize(){const w=this.container.clientWidth,h=this.container.clientHeight;this.camera.aspect=w/Math.max(h,1);this.camera.updateProjectionMatrix();this.renderer.setSize(w,h,false);
-    if(w&&h&&this.#preset==='macro')this.focus_illumination(true);
-    if(w&&h&&this.#railPoses.length&&this.#preset==='all')this.reset_camera();
+  resize(){
+    const w=this.container.clientWidth,h=this.container.clientHeight;
+    if(!w||!h)return;
+    this.camera.aspect=w/h;this.camera.updateProjectionMatrix();this.renderer.setSize(w,h,false);
+    if(this.#preset==='apparatus')this.focus_apparatus();
+    else if(this.#preset==='macro')this.focus_illumination(true);
+    else if(this.#railPoses.length&&this.#preset==='all')this.reset_camera();
     this.#invalidate();
   }
   #clear(group:THREE.Group){

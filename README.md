@@ -63,6 +63,7 @@ npm run dev
 | [三维反射斑前向模型](./docs/archive/20261113_issue3_reciprocal_spot_forward_spec.md) · [数值核验](./docs/validation/issue3-forward/README.md) | 三维倒易斑、Ewald 球面与原始像素积分 |
 | [装样几何](./docs/archive/20261201_shared_sample_model_spec.md) · [尺寸与高度记录](./discuss/20261110_lab_height_survey.md) | 样品装配、图纸、粗测依据与更正沿革 |
 | [大样品台与下游三机位导轨](./discuss/20261218_lab_rails.md) | 现场运动关系、平板与相机机位、PILATUS3 S 2M 型号图，供后续建模 |
+| [平台结构与运动 Spec](./discuss/20261218_lab_platform_spec.md) | 两套横轨、三机位运动、平板读数关联和验收场景 |
 | [Spec 归档](./docs/archive/README.md) | 各阶段设计、验收范围与历史记录 |
 
 [Obsidian #38](https://github.com/David-JA/obsidian/issues/38) 记录 G0/G1 的正式验收，[Parent #32](https://github.com/David-JA/obsidian/issues/32) 跟踪上层虚拟实验项目。

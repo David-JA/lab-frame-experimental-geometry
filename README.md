@@ -19,6 +19,8 @@
 
 ## 观察光束与样品
 
+点“全景”查看两套平台。选“探测器支撑架”，依次点“平板 650”“PDF 450”“相机 -465”，观察三座一起横移。选“大样品台”可单独横移、升降和转动台面。详见[运动范围和读数关联](./docs/usage.md#移动大样品台与下游三机位)。
+
 “照明近景”保留滑台，适合比较换样前后的尺寸和位置。“微距”只看活动样品和入射束。“装置近景”“样品近景”和“全景”恢复整套装配。三维视图中左键旋转，中键平移，滚轮缩放。左下角是 LAB 方位，右下角标尺只适用于相机目标深度。
 
 | 我想检查 | 入口 |
@@ -62,8 +64,7 @@ npm run dev
 | [衍射预览设计](./docs/archive/20261212_progressive_gaussian_preview_spec.md) · [验证记录](./docs/validation/gaussian-preview/README.md#统一衍射图与锁定区域) | 渐进采样、区域积分、操作时序和灰度 |
 | [三维反射斑前向模型](./docs/archive/20261113_issue3_reciprocal_spot_forward_spec.md) · [数值核验](./docs/validation/issue3-forward/README.md) | 三维倒易斑、Ewald 球面与原始像素积分 |
 | [装样几何](./docs/archive/20261201_shared_sample_model_spec.md) · [尺寸与高度记录](./discuss/20261110_lab_height_survey.md) | 样品装配、图纸、粗测依据与更正沿革 |
-| [大样品台与下游三机位导轨](./discuss/20261218_lab_rails.md) | 现场运动关系、平板与相机机位、PILATUS3 S 2M 型号图，供后续建模 |
-| [平台结构与运动 Spec](./discuss/20261218_lab_platform_spec.md) | 两套横轨、三机位运动、平板读数关联和验收场景 |
+| [平台结构与运动 Spec](./docs/archive/20261218_lab_platform_spec.md) · [现场资料](./discuss/20261218_lab_rails.md) | 两套横轨、三机位运动、平板读数关联与验收，附 PILATUS3 S 2M 型号图 |
 | [Spec 归档](./docs/archive/README.md) | 各阶段设计、验收范围与历史记录 |
 
 [Obsidian #38](https://github.com/David-JA/obsidian/issues/38) 记录 G0/G1 的正式验收，[Parent #32](https://github.com/David-JA/obsidian/issues/32) 跟踪上层虚拟实验项目。

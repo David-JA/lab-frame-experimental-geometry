@@ -11,6 +11,7 @@
 | [台面行程与实验室坐标](./20261201_stage_axes_in_lab_spec.md) | 台面和升降电机显示当前 LAB 正向，用模型中样品移动前后的位置差验证方向与符号。 |
 | [装调与照明观察](./20261212_instrument_workbench_spec.md) | 微距、LAB 方位、装置外观与照明计算完成本地验收，登记 Merge Ready。 |
 | [三维高斯预览与统一衍射图](./20261212_progressive_gaussian_preview_spec.md) | 后台渐进采样、锁定与平移、自动和手动灰度完成[合并前验证](../validation/gaussian-preview/README.md#分支合并前验证)，登记 Merge Ready。 |
+| [大样品台与下游三机位平台](./20261218_lab_platform_spec.md) | 两套横轨、三座独立换距和升降、平板读数关联。保留四月参照及未标定事项。 |
 
 归档前的 `discuss/` 地址保留导航。当前操作见[使用说明](../usage.md)，实现和验证入口见[项目维护记忆](../project_memory.md)。Merge Ready 记录合并准备状态，线上版本以 [Pages 部署记录](https://github.com/David-JA/lab-frame-experimental-geometry/actions/workflows/pages.yml)为准。
 

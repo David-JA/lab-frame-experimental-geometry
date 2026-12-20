@@ -76,8 +76,10 @@ export function detectorPlatform(lab:T.Group,support:T.Group,envelope:T.Box3,bol
   for(const sign of [-1,1]){
     const z=sign*918;
     box(fixed,'bank-rail',[3257,116,246],[0,99,z],navy,7);
-    box(fixed,'bank-guide',[3240,26,86],[0,170,z],steel);
-    box(fixed,'bank-track',[3240,5,38],[0,180.7,z],bright);
+    // Stack the two profiles flush with the shoe at Y=183. Overlapping
+    // near-coplanar faces flicker at overview distances.
+    box(fixed,'bank-guide',[3240,21,86],[0,167.5,z],steel);
+    box(fixed,'bank-track',[3240,5,38],[0,180.5,z],bright);
     for(const x of [-1480,-500,500,1480])box(fixed,'rail-foot',[214,41,312],[x,20.5,z],ink);
     box(bank,'bank-shoe',[1795,55,205],[0,210.5,z],steel);
     box(bank,'cross-member',[1795,99,115],[0,287.5,sign*1240],navy);
@@ -87,8 +89,8 @@ export function detectorPlatform(lab:T.Group,support:T.Group,envelope:T.Box3,bol
     const {length,seatDepth:depth,seatOffset:z}=illustrativeBed;
     for(const sign of [-1,1]){
       box(bank,key+'-rail',[105,105,length],[x+sign*190,290.5,0],blue,4);
-      box(bank,key+'-guide',[45,24,length],[x+sign*190,355,0],silver);
-      box(bank,key+'-running-strip',[21,5,length],[x+sign*190,364.6,0],steel);
+      box(bank,key+'-guide',[45,19,length],[x+sign*190,352.5,0],silver);
+      box(bank,key+'-running-strip',[21,5,length],[x+sign*190,364.5,0],steel);
       box(bank,key+'-flange',[18,18,length],[x+sign*228,351,0],navy);
     }
     drum(bank,key+'-screw',13,length-100,[x,318,0],steel,'z');

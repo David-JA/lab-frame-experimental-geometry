@@ -231,6 +231,41 @@ describe('viewer display integration',()=>{
     expect(new Vector3().setFromMatrixPosition(part('hexapod','lower-adapter').matrixWorld).toArray()).toEqual([0,695.5,0]);
     expect(viewer.diagnostics().max_world_matrix_error).toBeLessThan(1e-8);
   });
+  it('uses the STEP plate cuts and paired anchors, extending only the visible shaft in ordinary travel',()=>{
+    const c=lab_height_config(),scene=load_scene(c);
+    scene.set_joint_value('hexapod.y',0);
+    viewer=new GeometryViewer(host as unknown as HTMLElement);viewer.update(scene);
+    const barrels:Mesh[]=[],heads:Mesh[]=[],shafts:Mesh[]=[],plates:Mesh[]=[];
+    viewer.scene.traverse(o=>{
+      if(!(o instanceof Mesh))return;
+      if(o.name==='hexapod-actuator')barrels.push(o);
+      if(o.name==='hexapod-head')heads.push(o);
+      if(o.name==='hexapod-shaft')shafts.push(o);
+      if(o.userData.deviceId==='hexapod'&&o.userData.bodyPart?.endsWith('-disc'))plates.push(o);
+    });
+    expect([barrels.length,heads.length,shafts.length,plates.length]).toEqual([6,6,6,2]);
+    // Independently measured intersections of the first two barrel axes, in LAB.
+    for(const [i,sign] of [-1,1].entries()){
+      expect(barrels[i].position.toArray()).toEqual([sign*21.095,733,147.748]);
+      expect(heads[i].position.toArray()).toEqual([sign*69.925,1004.8,64.26]);
+    }
+    const ray=(z:number)=>new Raycaster(new Vector3(0,1200,z),new Vector3(0,-1,0)).intersectObjects(plates,false);
+    expect(ray(0)).toHaveLength(0);
+    expect(ray(110).map(h=>h.object.userData.bodyPart)).toEqual(['lower-disc']);
+    expect(ray(-145)).toHaveLength(0);
+    expect(ray(145).length).toBeGreaterThan(0);
+    for(const shaft of shafts)expect(shaft.scale.y).toBeCloseTo(33.496,2);
+    scene.set_joint_value('hexapod.y',20.5);viewer.update(scene);
+    for(const shaft of shafts)expect(shaft.scale.y).toBeCloseTo(Math.hypot(96.72,292.3)-255,1);
+    scene.set_joint_value('hexapod.u',3);scene.set_joint_value('rotary.phi',27);viewer.update(scene);
+    for(const end of [...barrels,...heads])expect(end.scale.toArray()).toEqual([1,1,1]);
+    expect(new Set(shafts.map(s=>s.scale.y.toFixed(1))).size).toBeGreaterThan(2);
+    expect(viewer.diagnostics().max_support_endpoint_error_mm).toBeLessThan(1e-8);
+    c.assembly.supports[0].base_point_mm[0]=12;
+    viewer.update(load_scene(c));
+    expect(viewer.scene.getObjectByName('hexapod-shaft')).toBeUndefined();
+    expect(viewer.diagnostics().max_support_endpoint_error_mm).toBeLessThan(1e-8);
+  });
   it('renders physical sample and beam boundaries and keeps ordinary framing during a model change',()=>{
     const geometry=load_scene(lab_height_config());
     viewer=new GeometryViewer(host as unknown as HTMLElement);viewer.update(geometry);

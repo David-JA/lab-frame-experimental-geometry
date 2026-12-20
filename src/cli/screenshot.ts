@@ -25,6 +25,7 @@ export async function screenshot(scene:SceneConfig,input:unknown,dest:string){
   check(!r.selected_device_id||scene.devices.devices.some(d=>d.id===r.selected_device_id),
     '/selected_device_id','Unknown device');
   if(camera==='illumination'||camera==='macro')check(effectiveDiffraction(scene),'/camera','This view needs a sample and beam');
+  if(camera==='hexapod')check(scene.devices.devices.some(d=>d.type==='hexapod'),'/camera','This view needs a hexapod');
   if(typeof camera==='object'){
     const [x,y,z]=camera.eye_mm.map((n,i)=>n-camera.target_mm[i]);
     const length=Math.hypot(x,y,z);

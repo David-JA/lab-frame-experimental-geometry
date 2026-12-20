@@ -4,6 +4,7 @@ import type { CameraPreset, ViewerCallbacks } from '../viewer/view-policy';
 export const presets:Record<CameraPreset,(v:GeometryViewer)=>void>={
   all:v=>v.reset_camera(),
   apparatus:v=>v.focus_apparatus(),
+  hexapod:v=>v.focus_hexapod(),
   sample:v=>v.focus_sample(),
   illumination:v=>v.focus_illumination(),
   macro:v=>v.focus_illumination(true),
@@ -24,17 +25,17 @@ export class CameraControls{
     for(const {name,button} of this.buttons)button.onclick=()=>presets[name](viewer);
   }
 
-  setAvailable(webgl:boolean,light:boolean){
+  setAvailable(webgl:boolean,light:boolean,hexapod:boolean){
     for(const {name,button} of this.buttons){
       button.disabled=!webgl;
-      button.hidden=!light&&(name==='illumination'||name==='macro');
+      button.hidden=name==='hexapod'?!hexapod:!light&&(name==='illumination'||name==='macro');
     }
     document.querySelector<HTMLElement>('.beam-legend')?.toggleAttribute('hidden',!light);
   }
 
   update:NonNullable<ViewerCallbacks['onCamera']>=(preset,scope,basis,mmPerPixel)=>{
     for(const {name,button} of this.buttons)button.setAttribute('aria-pressed',String(name===preset));
-    this.scope.textContent=scope==='macro'?'仅样品与光束':scope==='illumination'?'已隐藏探测器和支架':'';
+    this.scope.textContent=scope==='macro'?'仅样品与光束':scope==='illumination'||scope==='hexapod'?'已隐藏探测器和支架':'';
     // Columns of the view rotation transform the three positive LAB unit vectors.
     this.axes.forEach(({line,label},i)=>{
       const x=basis[4*i],y=-basis[4*i+1];

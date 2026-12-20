@@ -2,7 +2,7 @@ import type { Device, SceneConfig, Vec3 } from '../core';
 
 export type DiagnosticPreset='crystal'|'lattice'|'devices'|'all';
 export interface ViewerView {selectedDeviceId?:string|null;diagnostics?:boolean;diagnosticPreset?:DiagnosticPreset}
-export const cameraPresets=['all','apparatus','sample','illumination','macro'] as const;
+export const cameraPresets=['all','apparatus','hexapod','sample','illumination','macro'] as const;
 export type CameraPreset=typeof cameraPresets[number];
 export interface ViewerCallbacks {
   onSelect?:(deviceId:string)=>void;

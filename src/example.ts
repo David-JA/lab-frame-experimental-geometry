@@ -6,6 +6,7 @@ import { setRotaryElevation } from './core/rotary-elevation';
 import { detectorSupport } from './core/detector-support';
 import { withAprilParameters } from './diffraction/presets';
 import { samplePresetShape } from './diffraction/sample-models';
+import { h840Supports } from './h840';
 export const example_config = ():SceneConfig => load_scene({schema_version:1,devices,assembly,experiment_state}).save_state();
 
 // Drawing dimensions, tape-survey installation heights and synthetic parts share one snapshot.
@@ -42,15 +43,11 @@ export function labAssembly():SceneConfig {
   xy.visual.fixed_base_size_mm=[100,100,xyBaseHeight];xy.visual.motor_size_mm=[40,55,20];
   theta.description='θ圆台直径130 mm；上方固定方底座100×100 mm、移动XY滑台80×80 mm，总高120 mm（不含样品/夹具）。θ70 mm、底座20 mm、滑台30 mm及侧伸电机外壳均为示意；底座随θ旋转但不随XY平移。';
   xy.description='100 mm方底座固定在θ中心；80 mm上层随X/Y平移，底座电机随θ旋转、不随XY平移。分层厚度和电机尺寸为示意。';
-  hexDevice.description='图纸本体高320 mm，已含上盘18.2 mm与下盘30 mm；上盘直径260 mm、下盘外径348 mm。另加上下各15 mm转接板，总高350 mm。内部H1仍在上盘中心，不等同于厂图原点；转接板边长、支杆轮廓与连接点为示意。';
+  hexDevice.description='外形参考 PI H-840.x2x。零位本体高 320 mm，上下各加 15 mm 转接板后总高 350 mm。H1 在上盘中心。支杆端点取自模型轴线与盘面的交点。接头、转接板边长和安装朝向为示意，不能据此判断行程或干涉。';
   frame('H1').mount.position_mm=[0,295.9,0];
   // Synthetic pivot follows the sample reference with this initial translation; not a controller calibration.
   const hex=frame('H1').motion;if(hex.kind==='six_dof')hex.pivot_mm=[0,641.5,0];
-  for(let i=0;i<c.assembly.supports.length;i++){
-    const a=i*Math.PI/3,b=a+(i%2?-1:1)*20*Math.PI/180;
-    c.assembly.supports[i].base_point_mm=[145*Math.cos(a),15,145*Math.sin(a)];
-    c.assembly.supports[i].moving_point_mm=[105*Math.cos(b),-9.1,105*Math.sin(b)];
-  }
+  c.assembly.supports=h840Supports(frame('H1').parent,'H1');
   c.assembly.frames.push(
     {id:'Z0',parent:'H1',mount:{position_mm:[0,24.1,0],quaternion_xyzw:[-Math.SQRT1_2,0,0,Math.SQRT1_2]},motion:{kind:'fixed'}},
     {id:'Z1',parent:'Z0',mount:{position_mm:[0,0,0],quaternion_xyzw:[0,0,0,1]},motion:{kind:'prismatic',joint:'z_stage.z',axis:[0,0,1]}},

@@ -10,6 +10,8 @@ import { detectorPlatform,railStructure,samplePlatform,type PoseRails } from './
 import { SceneLabels, type SceneLabel, type LabelRole } from './scene-labels';
 import { viewPolicy, type ViewerCallbacks, type CameraPreset, type ViewerView } from './view-policy';
 import { Linkages } from './linkages';
+import { matchesH840 } from '../h840';
+import { h840Plate, h840Port } from './h840';
 import { MachineFinishes } from './machining';
 import { contactFootprint, brushedTexture, studioEnvironment, surfaceMaterial, type Finish } from './appearance';
 
@@ -130,7 +132,9 @@ export class GeometryViewer {
     if(!rect.width||!rect.height||event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)return;
     this.camera.updateMatrixWorld();this.#root.updateWorldMatrix(true,true);
     this.#raycaster.setFromCamera(new THREE.Vector2((event.clientX-rect.left)/rect.width*2-1,1-(event.clientY-rect.top)/rect.height*2),this.camera);
-    const hit=this.#raycaster.intersectObjects(this.#bodies.filter(b=>b.mesh.visible).map(b=>b.mesh),false)[0];
+    const targets:THREE.Mesh[]=this.#bodies.filter(b=>b.mesh.visible).map(b=>b.mesh);
+    if(this.#mechanics.visible)targets.push(...this.#mechanics.pickable.filter(m=>m.visible));
+    const hit=this.#raycaster.intersectObjects(targets,false)[0];
     if(!hit)return;
     const id=hit.object.userData.deviceId as string;
     this.set_view({selectedDeviceId:id});this.callbacks.onSelect?.(id);
@@ -189,7 +193,7 @@ export class GeometryViewer {
   }
   #setScope(scope:CameraPreset){
     this.#scope=scope;
-    const macro=scope==='macro',close=macro||scope==='illumination';
+    const macro=scope==='macro',close=macro||scope==='illumination'||scope==='hexapod';
     const showAnnotations=!close||!!this.#policy?.diagnostics;
     this.#annotations.visible=showAnnotations;this.#labels.layer.hidden=!showAnnotations;
     this.#axes.forEach((axes,id)=>axes.visible=!close&&!this.#policy?.diagnostics&&id===this.#policy?.selected?.output_frame);
@@ -285,6 +289,18 @@ export class GeometryViewer {
     const sphere=combined.getBoundingSphere(new THREE.Sphere());
     this.#fitCamera(sphere.center,Math.max(sphere.radius,2),approach);
   }
+  focus_hexapod(){
+    const devices=this.#config?.devices.devices.filter(d=>d.type==='hexapod')??[];
+    const device=devices.find(d=>d.id===this.#policy?.selected?.id)??devices[0];
+    if(!device){this.focus_apparatus();return;}
+    this.#setScope('hexapod');
+    const bounds=this.#bodyBounds(b=>b.id===device.id);
+    // Face the connector on the initial assembly so the rear pair is visible
+    // through the front legs. Keep the LAB view fixed when the table turns.
+    const center=bounds.getCenter(new THREE.Vector3()),eye=new THREE.Vector3(-.04,.31,-1);
+    this.#placeCamera(center,this.#viewDistance(center,eye,[bounds])*1.04,eye);
+    this.#labels.render(this.camera);
+  }
   focus_apparatus(){
     this.#setScope('apparatus');
     const detectors=new Set(this.#config?.devices.devices.filter(d=>d.type==='detector'||d.type==='detector_support').map(d=>d.id));
@@ -302,6 +318,7 @@ export class GeometryViewer {
     if(!w||!h)return;
     this.camera.aspect=w/h;this.camera.updateProjectionMatrix();this.renderer.setSize(w,h,false);
     if(this.#preset==='apparatus')this.focus_apparatus();
+    else if(this.#preset==='hexapod')this.focus_hexapod();
     else if(this.#preset==='macro')this.focus_illumination(true);
     else if(this.#railPoses.length&&this.#preset==='all')this.reset_camera();
     this.#invalidate();
@@ -408,8 +425,14 @@ export class GeometryViewer {
       const [ux,uy,uz]=d.visual.upper_disc_size_mm??[x*.75,y,z*.75];
       const disc=(dx:number,dy:number,dz:number)=>new THREE.CylinderGeometry(.5,.5,1,64).scale(dx,dy,dz);
       const adapterMaterial=surfaceMaterial('alloy',0x77818b,this.#brush);
-      register(d.output_frame,disc(ux,uy,uz),material,offset,'upper-disc');
-      register(f.parent,disc(x,y,z),material.clone(),[0,0,0],'lower-disc');
+      const detailed=matchesH840(d,this.#config!);
+      register(d.output_frame,detailed?h840Plate(true):disc(ux,uy,uz),material,offset,'upper-disc');
+      const lower=material.clone();lower.vertexColors=detailed;
+      register(f.parent,detailed?h840Plate(false):disc(x,y,z),lower,[0,0,0],'lower-disc');
+      if(detailed){
+        const port=material.clone();port.vertexColors=true;
+        register(f.parent,h840Port(),port,[0,0,0],'base-connector');
+      }
       const thickness=d.visual.adapter_thickness_mm??y;
       register(d.output_frame,new THREE.BoxGeometry(x*.85,thickness,z*.85),adapterMaterial,[offset[0],offset[1]+(uy+thickness)/2,offset[2]],'upper-adapter');
       register(f.parent,new THREE.BoxGeometry(x*1.08,thickness,z*1.08),adapterMaterial.clone(),[0,-(y+thickness)/2,0],'lower-adapter');
@@ -552,7 +575,8 @@ export class GeometryViewer {
     this.#config=c;
     for(const [id,g]of this.#groups)g.matrix.copy(matrix(geometry.get_local_transform(id)));
     this.#setScope(this.#scope);
-    if(close&&!p)this.reset_camera();
+    if(this.#scope==='hexapod'&&!c.devices.devices.some(d=>d.type==='hexapod'))this.focus_apparatus();
+    else if(close&&!p)this.reset_camera();
     else if(close&&(changedSample||changedShape))this.focus_illumination(this.#scope==='macro');
     this.#highlightBodies();this.#clear(this.#dynamic);this.#clear(this.#annotations);this.#labelEntries=[];
     const crystalFrames=new Set(c.devices.devices.filter(d=>d.crystal).map(d=>d.crystal!.frame));

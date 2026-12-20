@@ -104,6 +104,27 @@ test('Initial view shows apparatus on first load and reload, including narrow sc
   await page.screenshot({path:'artifacts/initial-apparatus-mobile.png'});
 });
 
+test('Hexapod close-up shows the moving legs, preserves state and allows barrel picking',async({page})=>{
+  await page.goto('http://127.0.0.1:4173/');
+  const original=await state(page);
+  const near=page.locator('#camera-hexapod');
+  await near.click();await expect(near).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#isolation')).toContainText('已隐藏探测器');
+  const canvas=page.locator('#viewport canvas'),box=(await canvas.boundingBox())!;
+  await canvas.click({position:{x:box.width/2+box.height*.123,y:box.height*.54}});
+  await expect(page.locator('.device-tree-row[data-device="hexapod"]')).toHaveAttribute('aria-selected','true');
+  expect(await state(page)).toEqual(original);
+  await joint(page,'hexapod.u',4);await joint(page,'hexapod.x',6);await checkViewer(page);
+  await page.screenshot({path:'artifacts/h840-tilt.png'});
+  const moved=await state(page);
+  await page.setViewportSize({width:390,height:844});await near.click();
+  await expect(near).toHaveAttribute('aria-pressed','true');
+  expect(await page.locator('.camera-actions').evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+  await page.screenshot({path:'artifacts/h840-mobile.png'});
+  await page.locator('#camera-apparatus').click();await expect(page.locator('#isolation')).toBeEmpty();
+  expect(await state(page)).toEqual(moved);
+});
+
 test('Macro view wakes on sub-millimetre input and leaves the physical snapshot untouched',async({page})=>{
   await page.goto('http://127.0.0.1:4173/');
   const macro=page.locator('#camera-macro'),canvas=page.locator('#viewport canvas');

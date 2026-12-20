@@ -83,6 +83,7 @@ export PLAYWRIGHT_BROWSERS_PATH="$PWD/artifacts/browsers"
 
 # 沿用开头创建的两份装夹
 node build-cli/labgeo.mjs screenshot run/base/scene.json examples/cli/apparatus.json --out run/apparatus
+node build-cli/labgeo.mjs screenshot run/base/scene.json examples/cli/hexapod.json --out run/hexapod
 node build-cli/labgeo.mjs screenshot run/base/scene.json examples/cli/illumination.json --out run/light
 node build-cli/labgeo.mjs screenshot run/cyl/scene.json examples/cli/macro.json --out run/macro
 node build-cli/labgeo.mjs screenshot run/base/scene.json examples/cli/camera.json --out run/custom
@@ -92,7 +93,7 @@ node build-cli/labgeo.mjs screenshot run/base/scene.json examples/cli/camera.jso
 
 | 字段 | 如何设置 |
 |---|---|
-| `camera` | 网页预设 `all`、`apparatus`、`sample`、`illumination` 或 `macro`。也可[明确指定相机](../examples/cli/camera.json)的 LAB 位置和注视点，单位 mm，使用全景图层、LAB +Y 向上、42° 垂直视场。视向不能平行 Y，目标距离在 (1, 10000) mm 内。 |
+| `camera` | 网页预设 `all`、`apparatus`、`hexapod`、`sample`、`illumination` 或 `macro`。六轴近景优先取选中的六轴台，否则取第一台，无六轴台时拒绝该预设。也可[明确指定相机](../examples/cli/camera.json)的 LAB 位置和注视点，单位 mm，使用全景图层、LAB +Y 向上、42° 垂直视场。视向不能平行 Y，目标距离在 (1, 10000) mm 内。 |
 | `layers` | `off` 关闭坐标诊断。其余按网页选择 `crystal`、`lattice`、`devices` 或 `all`，仍受场景 display 开关限制。可用 `selected_device_id` 选择设备。 |
 | `width`、`height`、`pixel_ratio` | CSS 宽 480–2560、高 320–1600，比例 1 或 2。输出宽高各乘该比例。标尺随相机变化，只在目标深度成立。 |
 

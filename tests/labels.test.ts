@@ -533,6 +533,14 @@ describe('viewer display integration',()=>{
       const bounds=new Box3().setFromObject(housing),active=new Box3(new Vector3(-w/2,-h/2,0),new Vector3(w/2,h/2,0)).applyMatrix4(panel.matrixWorld);
       const parts:Mesh[]=[];shield.traverse(o=>{if(o instanceof Mesh&&o.userData.bodyPart)parts.push(o);});
       const plate=parts.find(m=>m.userData.bodyPart==='shield-plate')!;
+      const grips=parts.filter(m=>m.userData.bodyPart==='shield-grip');
+      expect(grips).toHaveLength(2);
+      const fixed=parts.filter(m=>m.userData.bodyPart==='shield-guide');
+      expect(fixed).toHaveLength(2);
+      const pose=(m:Mesh)=>m.getWorldPosition(new Vector3());
+      const gripY=grips.map(m=>pose(m).y),railsAt=fixed.map(pose);
+      viewer.focus_panel();
+      const eye=viewer.camera.position.clone();
       const raised=new Box3().setFromObject(plate);
       expect(raised.min.y).toBeGreaterThan(bounds.max.y);
       const nominal=new Box3(new Vector3(-230,-230,0),new Vector3(230,230,20))
@@ -558,6 +566,10 @@ describe('viewer display integration',()=>{
       const oldPose=panel.matrixWorld.clone();
       c.assembly.lab_rails!.panel_shield='lowered';scene.restore_state(c);viewer.update(scene);
       const lowered=new Box3().setFromObject(plate);
+      viewer.focus_panel();
+      expect(eye.distanceTo(viewer.camera.position)).toBeLessThan(1e-5);
+      expect(fixed.map(pose)).toEqual(railsAt);
+      grips.forEach((m,i)=>expect(gripY[i]-pose(m).y).toBeCloseTo(raised.min.y-lowered.min.y));
       expect(lowered.min.z).toBeCloseTo(raised.min.z);
       expect(lowered.min.x).toBeCloseTo(raised.min.x);
       for(const axis of ['x','y'] as const){

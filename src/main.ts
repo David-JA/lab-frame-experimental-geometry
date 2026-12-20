@@ -64,7 +64,7 @@ function buildControls(){
 }
 function render(){
   const c=scene.save_state(),diffraction=effectiveDiffraction(c);
-  cameraControls.setAvailable(!!viewer,!!diffraction,c.devices.devices.some(d=>d.type==='hexapod'));
+  cameraControls.setAvailable(!!viewer,!!diffraction,c.devices.devices.some(d=>d.type==='hexapod'),!!c.assembly.lab_rails);
   byId('sample-model-controls').hidden=!diffraction;
   byId('beam-offset').hidden=!diffraction;
   if(diffraction){

@@ -12,6 +12,7 @@ import { viewPolicy, type ViewerCallbacks, type CameraPreset, type ViewerView } 
 import { Linkages } from './linkages';
 import { matchesH840 } from '../h840';
 import { h840Plate, h840Port } from './h840';
+import { markWindow, panelEdge } from './panel-cradle';
 import { MachineFinishes } from './machining';
 import { contactFootprint, brushedTexture, studioEnvironment, surfaceMaterial, type Finish } from './appearance';
 
@@ -194,15 +195,18 @@ export class GeometryViewer {
   #setScope(scope:CameraPreset){
     this.#scope=scope;
     const macro=scope==='macro',close=macro||scope==='illumination'||scope==='hexapod';
-    const showAnnotations=!close||!!this.#policy?.diagnostics;
+    const bank=scope==='panel';
+    const showAnnotations=(!close&&!bank)||!!this.#policy?.diagnostics;
+    this.#dynamic.visible=!bank;
     this.#annotations.visible=showAnnotations;this.#labels.layer.hidden=!showAnnotations;
-    this.#axes.forEach((axes,id)=>axes.visible=!close&&!this.#policy?.diagnostics&&id===this.#policy?.selected?.output_frame);
-    this.#grid.visible=!close;
-    for(const {shadow} of this.#feet)shadow.visible=!close;
-    this.#mechanics.visible=!macro;
+    this.#axes.forEach((axes,id)=>axes.visible=!close&&!bank&&!this.#policy?.diagnostics&&id===this.#policy?.selected?.output_frame);
+    this.#grid.visible=!close&&!bank;
+    for(const {shadow} of this.#feet)shadow.visible=!close&&!bank;
+    this.#mechanics.visible=!macro&&!bank;
     for(const {mesh,id} of this.#bodies){
       const type=this.#config?.devices.devices.find(d=>d.id===id)?.type;
-      mesh.visible=macro?id===this.#diffraction?.sample_id:!close||(type!=='detector'&&type!=='detector_support');
+      const downstream=type==='detector'||type==='detector_support';
+      mesh.visible=bank?downstream:macro?id===this.#diffraction?.sample_id:!close||!downstream;
     }
     for(const panel of this.#activePanels)panel.mesh.visible=!close;
     if(!macro){
@@ -301,6 +305,18 @@ export class GeometryViewer {
     this.#placeCamera(center,this.#viewDistance(center,eye,[bounds])*1.04,eye);
     this.#labels.render(this.camera);
   }
+  focus_panel(){
+    const cradle=this.#root.getObjectByName('panel-cradle');
+    if(!cradle){this.focus_apparatus();return;}
+    this.#setScope('panel');
+    this.#root.updateWorldMatrix(true,true);
+    const bounds=new THREE.Box3().setFromObject(cradle);
+    // Frame the full stroke even if the shield is currently closed.
+    bounds.expandByPoint(cradle.localToWorld(new THREE.Vector3(0,cradle.userData.raisedTop,0)));
+    const center=bounds.getCenter(new THREE.Vector3()),eye=new THREE.Vector3(.56,.16,-1);
+    this.#placeCamera(center,this.#viewDistance(center,eye,[bounds])*1.1,eye);
+    this.#labels.render(this.camera);
+  }
   focus_apparatus(){
     this.#setScope('apparatus');
     const detectors=new Set(this.#config?.devices.devices.filter(d=>d.type==='detector'||d.type==='detector_support').map(d=>d.id));
@@ -319,6 +335,7 @@ export class GeometryViewer {
     this.camera.aspect=w/h;this.camera.updateProjectionMatrix();this.renderer.setSize(w,h,false);
     if(this.#preset==='apparatus')this.focus_apparatus();
     else if(this.#preset==='hexapod')this.focus_hexapod();
+    else if(this.#preset==='panel')this.focus_panel();
     else if(this.#preset==='macro')this.focus_illumination(true);
     else if(this.#railPoses.length&&this.#preset==='all')this.reset_camera();
     this.#invalidate();
@@ -451,6 +468,8 @@ export class GeometryViewer {
       geometry.scale(x,y,z);
     }else geometry=new THREE.BoxGeometry(x,y,z);
     const position=[...(d.visual.offset_mm??[0,0,0])] as Vec3;if(d.type==='detector')position[2]+=z/2;
+    const onBank=d.detector&&rails&&detectorSupport(this.#config!,d.id)?.device.id===rails.support_id;
+    if(onBank)material.color.multiplyScalar(.08);
     const body=register(d.output_frame,geometry,material,position,'body');
     if(d.type==='xy'&&d.visual.fixed_base_size_mm){
       const base=d.visual.fixed_base_size_mm,center:Vec3=[position[0],position[1],position[2]-(z+base[2])/2];
@@ -465,7 +484,7 @@ export class GeometryViewer {
     if(d.detector){
       const [nu,nv]=d.detector.pixels,[px,py]=d.detector.pixel_size_mm;
       const panel=this.#groups.get(d.output_frame)!,width=nu*px,height=nv*py;
-      if(rails&&detectorSupport(this.#config!,d.id)?.device.id===rails.support_id){
+      if(onBank){
         // Keep the housing front behind the sensitive plane to avoid coplanar
         // depth artefacts. Its back face and the calibrated z=0 stay fixed.
         const inset=Math.min(2,z/2);
@@ -473,6 +492,7 @@ export class GeometryViewer {
         material.map=null;
         // Restore the outer lip to the nominal face without covering any pixels.
         const rim=Math.min(10,(x-width)/2-Math.abs(position[0]),(y-height)/2-Math.abs(position[1]));
+        if(rim>0)panelEdge(panel,d.visual.size_mm,position,register,this.#brush);
         if(rim>0)for(const sign of [-1,1]){
           const [cx,cy,cz]=position,front=cz-(z-inset)/2;
           register(panel,new THREE.BoxGeometry(rim,y,inset),surfaceMaterial('graphite',0x314352,this.#brush),
@@ -481,7 +501,8 @@ export class GeometryViewer {
             [cx,cy+sign*(y-rim)/2,front],'panel-rim');
         }
       }
-      const active=new THREE.Mesh(new THREE.PlaneGeometry(width,height),new THREE.MeshBasicMaterial({color:0x3a5267,toneMapped:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
+      const active=new THREE.Mesh(new THREE.PlaneGeometry(width,height),new THREE.MeshBasicMaterial({color:onBank?0xffffff:0x3a5267,toneMapped:false,side:THREE.DoubleSide,polygonOffset:!onBank,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
+      if(onBank)markWindow(active,width,height);
       panel.add(active);
       this.#activePanels.push({id:d.id,mesh:active,width,height});
     }
@@ -575,7 +596,8 @@ export class GeometryViewer {
     this.#config=c;
     for(const [id,g]of this.#groups)g.matrix.copy(matrix(geometry.get_local_transform(id)));
     this.#setScope(this.#scope);
-    if(this.#scope==='hexapod'&&!c.devices.devices.some(d=>d.type==='hexapod'))this.focus_apparatus();
+    if(this.#scope==='panel'&&!c.assembly.lab_rails)this.focus_apparatus();
+    else if(this.#scope==='hexapod'&&!c.devices.devices.some(d=>d.type==='hexapod'))this.focus_apparatus();
     else if(close&&!p)this.reset_camera();
     else if(close&&(changedSample||changedShape))this.focus_illumination(this.#scope==='macro');
     this.#highlightBodies();this.#clear(this.#dynamic);this.#clear(this.#annotations);this.#labelEntries=[];

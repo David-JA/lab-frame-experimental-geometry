@@ -8,7 +8,7 @@ import {create,input,path,read,run} from './helpers.mjs';
 test('camera presets, shape, independent scale and explicit pose',()=>{
   const plate=create(),cylinder=create('cyl','examples/cli/cylinder.json');
   const scenes=new Set();
-  for(const key of ['apparatus','hexapod','illumination','macro','camera']){
+  for(const key of ['apparatus','hexapod','panel','illumination','macro','camera']){
     const request=read('examples/cli/'+key+'.json');
     const scene=key==='macro'?cylinder:plate;
     const {summary}=run(['screenshot',scene,'examples/cli/'+key+'.json','--out',path(key)]);

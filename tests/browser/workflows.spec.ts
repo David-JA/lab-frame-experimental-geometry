@@ -660,6 +660,24 @@ test('Lab rails: linked positions, independent stations, travel and reset',async
   expect(errors).toEqual([]);
 });
 
+test('Panel close-up isolates the downstream bank, including on mobile',async({page})=>{
+  await page.goto('http://127.0.0.1:4173/');
+  const initial=await state(page),near=page.locator('#camera-panel');
+  await near.click();await expect(near).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#isolation')).toHaveText('仅下游平台');
+  await expect(page.locator('.beam-legend')).toBeHidden();
+  expect(await state(page)).toEqual(initial);
+  await openDevice(page,'detector_support');
+  const card=page.locator('#motion-detector_support');
+  await card.getByRole('button',{name:'放下保护'}).click();
+  await page.setViewportSize({width:390,height:844});await near.click();
+  await card.getByRole('button',{name:'升起工作'}).click();
+  await expect(near).toHaveAttribute('aria-pressed','true');
+  expect(await page.locator('.camera-actions').evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+  await checkViewer(page);await page.screenshot({path:'artifacts/panel-mobile.png'});
+  await page.locator('#camera-all').click();await expect(page.locator('.beam-legend')).toBeVisible();
+});
+
 test('Panel shield: independent protection, preview pause, reset and snapshot restore',async({page})=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto('http://127.0.0.1:4173/');await openDevice(page,'detector_support');

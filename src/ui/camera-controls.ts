@@ -8,6 +8,7 @@ export const presets:Record<CameraPreset,(v:GeometryViewer)=>void>={
   sample:v=>v.focus_sample(),
   illumination:v=>v.focus_illumination(),
   macro:v=>v.focus_illumination(true),
+  panel:v=>v.focus_panel(),
 };
 
 export class CameraControls{
@@ -15,6 +16,7 @@ export class CameraControls{
     name,button:document.querySelector<HTMLButtonElement>('#camera-'+name)!,
   }));
   private scope=document.querySelector<HTMLElement>('#isolation')!;
+  private legend=document.querySelector<HTMLElement>('.beam-legend')!;
   private compass=document.querySelector<SVGSVGElement>('#compass')!;
   private axes=Array.from(this.compass.querySelectorAll('g'),g=>({
     line:g.querySelector('line')!,label:g.querySelector('text')!,
@@ -25,17 +27,18 @@ export class CameraControls{
     for(const {name,button} of this.buttons)button.onclick=()=>presets[name](viewer);
   }
 
-  setAvailable(webgl:boolean,light:boolean,hexapod:boolean){
+  setAvailable(webgl:boolean,light:boolean,hexapod:boolean,panel:boolean){
     for(const {name,button} of this.buttons){
       button.disabled=!webgl;
-      button.hidden=name==='hexapod'?!hexapod:!light&&(name==='illumination'||name==='macro');
+      button.hidden=name==='panel'?!panel:name==='hexapod'?!hexapod:!light&&(name==='illumination'||name==='macro');
     }
-    document.querySelector<HTMLElement>('.beam-legend')?.toggleAttribute('hidden',!light);
+    this.legend.hidden=!light;
   }
 
   update:NonNullable<ViewerCallbacks['onCamera']>=(preset,scope,basis,mmPerPixel)=>{
+    this.legend.style.display=scope==='panel'?'none':'';
     for(const {name,button} of this.buttons)button.setAttribute('aria-pressed',String(name===preset));
-    this.scope.textContent=scope==='macro'?'仅样品与光束':scope==='illumination'||scope==='hexapod'?'已隐藏探测器和支架':'';
+    this.scope.textContent=scope==='macro'?'仅样品与光束':scope==='panel'?'仅下游平台':scope==='illumination'||scope==='hexapod'?'已隐藏探测器和支架':'';
     // Columns of the view rotation transform the three positive LAB unit vectors.
     this.axes.forEach(({line,label},i)=>{
       const x=basis[4*i],y=-basis[4*i+1];

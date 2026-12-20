@@ -32,7 +32,7 @@ export async function capture({scene,r,font,build}:{scene:SceneConfig;r:Shot;fon
   document.body.replaceChildren(actions,container);
   const cameras=new CameraControls();
   const diff=effectiveDiffraction(scene);
-  cameras.setAvailable(true,!!diff,scene.devices.devices.some(d=>d.type==='hexapod'));
+  cameras.setAvailable(true,!!diff,scene.devices.devices.some(d=>d.type==='hexapod'),!!scene.assembly.lab_rails);
   if(diff)document.querySelector('#beam-size')!.textContent=diff.beam_size_mm.join(' × ')+' mm';
   let shown:CameraPreset|undefined,scope:CameraPreset|undefined,scale=0;
   viewer=new GeometryViewer(container,{onCamera:(preset,s,b,mm)=>{

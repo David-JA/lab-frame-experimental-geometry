@@ -1,6 +1,6 @@
 import {load_scene,type Scene,type SceneConfig,type Vec3} from './core';
 import {effectiveDiffraction} from './diffraction/model';
-import {labStageNotes} from './example';
+import {labLiftMount,labStageNotes} from './example';
 
 const origin=[0,0,0],identity=[0,0,0,1];
 const equal=(a:number[]|undefined,b:number[])=>a?.length===b.length&&a.every((v,i)=>Math.abs(v-b[i])<1e-8);
@@ -21,8 +21,14 @@ export function stackHeight(c:SceneConfig):Height|undefined{
     z?.type!=='z_stage'||sample?.type!=='sample'||!sample.crystal||
     theta.provenance!=='synthetic'||xy.provenance!=='synthetic')return;
   const base=frame('P0'),turn=frame(theta.output_frame),slide=frame(xy.output_frame),holder=frame(sample.output_frame);
-  const lift=frame(z.output_frame)?.motion;
-  if(lift?.kind!=='prismatic'||!equal(lift.axis,[0,0,1])||
+  const foot=frame('Z0'),top=frame(z.output_frame),reference=labLiftMount();
+  const hex=frame('H1');
+  if(hex?.motion.kind!=='six_dof'||!equal(hex.mount.quaternion_xyzw,identity)||
+    !devices.some(d=>d.type==='hexapod'&&d.output_frame===hex.id)||
+    foot?.parent!==hex.id||foot.motion.kind!=='fixed'||top?.parent!==foot.id||
+    !equal(foot.mount.position_mm,reference.position_mm)||!equal(foot.mount.quaternion_xyzw,reference.quaternion_xyzw))return;
+  const lift=top.motion;
+  if(lift.kind!=='prismatic'||lift.joint!=='z_stage.z'||!equal(lift.axis,[0,0,1])||
     !base||base.parent!==z.output_frame||base.motion.kind!=='fixed'||turn?.parent!==base.id||
     slide?.parent!==turn.id||holder?.parent!==slide.id||holder.motion.kind!=='fixed')return;
   const height=base.mount.position_mm[2];
@@ -30,8 +36,9 @@ export function stackHeight(c:SceneConfig):Height|undefined{
     ![base,turn,slide].every(f=>equal(f.mount.quaternion_xyzw,identity))||
     !equal(turn.mount.position_mm,origin)||!equal(slide.mount.position_mm,origin))return;
   const r=turn.motion,t=slide.motion;
-  if(r.kind!=='revolute'||!equal(r.axis,[0,0,1])||!equal(r.center_mm,origin)||
-    t.kind!=='xy_translation'||!equal(t.axes[0],[1,0,0])||!equal(t.axes[1],[0,1,0]))return;
+  if(r.kind!=='revolute'||r.joint!=='theta.angle'||!equal(r.axis,[0,0,1])||!equal(r.center_mm,origin)||
+    t.kind!=='xy_translation'||t.joints[0]!=='xy.x'||t.joints[1]!=='xy.y'||
+    !equal(t.axes[0],[1,0,0])||!equal(t.axes[1],[0,1,0]))return;
 
   const chain=[base,turn,slide,holder];
   const moved=new Set([...chain.map(f=>f.id),sample.crystal.frame]);
@@ -49,7 +56,9 @@ export function stackHeight(c:SceneConfig):Height|undefined{
 const stageNote=(n:Height)=>'XYθ 一体台 · '+stageName(n)+'。θ 段 '+(n-xyHeight)+' mm，固定底座 20 mm，移动滑台 30 mm。';
 const assemblyNote=(n:Height)=>'XYθ 一体台 · '+stageName(n)+'。安装接口待核，读数保留，未自动对中。台面和六轴沿用原配置，尺寸待复测，装样、分层、pivot 和支杆为示意。';
 
-const heightClaim=/XY\s*(θ|theta)|总高|θ\s*段|(?:120|132)\s*mm/i;
+// Avoid carrying measurement or alignment claims into a changed configuration.
+const poseClaim=/θ|theta|总高|台高|高度|厚度|增高|实测|对中|束心|光束|受照|照到|\d\s*(?:[cm]m|毫米|厘米)|align|cent(?:er|re)|beam/i;
+const priorNote='【换件前备注，需复核】';
 
 // Recognise whole stock paragraphs, including v1 exports of the early trial.
 // Preserve appended annotations; never rewrite arbitrary numbers in free text.
@@ -58,31 +67,42 @@ function updateNote(original:string|undefined,known:(string|undefined)[],next:st
   const match=known.find(text=>text&&original.startsWith(text));
   if(match){
     const suffix=original.slice(match.length);
-    if(!heightClaim.test(suffix))return next+suffix;
+    if(!poseClaim.test(suffix))return next+(suffix&&!suffix.startsWith(priorNote)?priorNote:'')+suffix;
   }
-  throw Error('装夹或台体含自定义说明，无法确认是否仍适用。已保留原配置。');
+  return undefined;
+}
+
+export function swapPlan(c:SceneConfig){
+  const from=stackHeight(c);
+  if(!from)return {from,reason:'无法确认常规 XYθ 装配，请核对安装基准、轴向和下游连接。'};
+  const to:Height=from===120?132:120;
+  const stock=from===120?labStageNotes:undefined;
+  const xyNote=c.devices.devices.find(d=>d.id==='xy')!.description;
+  if(xyNote&&poseClaim.test(xyNote.replace(labStageNotes.xy,'')))return {from,reason:'XY 滑台说明可能涉及高度或对中，已保留原配置。'};
+  const thetaNote=updateNote(c.devices.devices.find(d=>d.id==='theta')!.description,[
+    stock?.theta,stageNote(from),
+    'XYθ 名义模拟 · 总高 '+from+' mm，θ 段 '+(from-xyHeight)+' mm。旋转中心与 XY 基准不变。'
+  ],stageNote(to));
+  const note=updateNote(c.assembly.description,[
+    stock?.assembly,assemblyNote(from),
+    'XYθ 名义模拟 · '+from+' mm。未核实装配孔位，未做束心补偿。台面和六轴沿用输入配置，现场状态待复测。装样位置、XYθ 内部拆分、pivot 与支杆为示意。'
+  ],assemblyNote(to));
+
+  if(!thetaNote||!note)return {from,reason:'装夹或台体含自定义说明，无法确认是否仍适用。已保留原配置。'};
+  return {from,to,thetaNote,note};
 }
 
 export function previewSwap(scene:Scene){
-  const before=scene.save_state(),from=stackHeight(before);
-  if(!from)throw Error('无法确认常规 XYθ 装配。请核对安装基准、轴向、台体分层及下游连接。');
-  const to:Height=from===120?132:120;
+  const before=scene.save_state(),plan=swapPlan(before);
+  if(plan.reason!==undefined)throw Error(plan.reason);
+  const {from,to,thetaNote,note}=plan;
   const draft=structuredClone(before),theta=draft.devices.devices.find(d=>d.id==='theta')!;
   // P0 is fixed under the lift. P1's axis center and the XY zero stay in P0.
   draft.assembly.frames.find(f=>f.id==='P0')!.mount.position_mm[2]=to;
   theta.visual.size_mm[2]=to-xyHeight;
   theta.visual.offset_mm=[0,0,-(to+xyHeight)/2];
-  const stock=from===120?labStageNotes:undefined;
-  const xyNote=draft.devices.devices.find(d=>d.id==='xy')!.description;
-  if(xyNote&&heightClaim.test(xyNote))throw Error('XY 滑台说明涉及台体高度，已保留原配置。');
-  theta.description=updateNote(theta.description,[
-    stock?.theta,stageNote(from),
-    'XYθ 名义模拟 · 总高 '+from+' mm，θ 段 '+(from-xyHeight)+' mm。旋转中心与 XY 基准不变。'
-  ],stageNote(to));
-  draft.assembly.description=updateNote(draft.assembly.description,[
-    stock?.assembly,assemblyNote(from),
-    'XYθ 名义模拟 · '+from+' mm。未核实装配孔位，未做束心补偿。台面和六轴沿用输入配置，现场状态待复测。装样位置、XYθ 内部拆分、pivot 与支杆为示意。'
-  ],assemblyNote(to));
+  theta.description=thetaNote;
+  draft.assembly.description=note;
 
   const candidate=load_scene(draft);
   if(stackHeight(draft)!==to)throw Error('候选不满足安装条件');

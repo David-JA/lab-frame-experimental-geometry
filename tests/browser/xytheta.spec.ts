@@ -115,3 +115,56 @@ test('compact preview pauses motion and sample changes invalidate undo',async({p
   await page.locator('#reset').click();await page.locator('#close-drawer').click();
   await expect(page.locator('#stage-height')).toContainText('120 mm');
 });
+
+test('incompatible notes or a rotated lift block only the swap before preview',async({page})=>{
+  const current=(await state(page)).snapshot;
+  for(const problem of ['说明','安装基准']){
+    const c=structuredClone(current);
+    if(problem==='说明')c.assembly.description+='当前已对中，保持原读数即可。';
+    else c.assembly.frames.find((f:{id:string})=>f.id==='Z0').mount.quaternion_xyzw=[0,0,0,1];
+    await page.locator('#open-config').click();
+    await page.locator('#file').setInputFiles({name:'variant.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(c))});
+    await page.locator('#apply-file').click();await page.locator('#close-drawer').click();
+    expect((await state(page)).snapshot).toEqual(c);
+    await expect(page.locator('#stage-open')).toBeDisabled();
+    await expect(page.locator('#stage-note')).toContainText(problem);
+    const x=page.locator('[data-joint="xy.x"]');
+    await x.fill('1');await x.press('Tab');
+    expect((await state(page)).snapshot.experiment_state.joints['xy.x']).toBe(1);
+    await expect(page.locator('#stage-note')).toContainText(problem);
+  }
+});
+
+test('late results from the previous assembly cannot repaint after apply or undo',async({page})=>{
+  // Hold real worker replies at the delivery boundary, then deliver them out of order.
+  await page.evaluate(()=>{
+    const send=Worker.prototype.postMessage;
+    Worker.prototype.postMessage=function(request){
+      const receive=this.onmessage;
+      if(receive&&request.config){
+        this.onmessage=event=>{
+          const n=Number(document.body.dataset.held??0)+1;
+          document.body.dataset.held=String(n);
+          window.addEventListener('release-'+n,()=>receive.call(this,event),{once:true});
+        };
+      }
+      send.call(this,request);
+    };
+  });
+  const panel=page.locator('#diffraction-panel');
+  await page.locator('#open-diffraction').click();
+  await expect(page.locator('body')).toHaveAttribute('data-held','1');
+  await swap(page);
+  await expect(page.locator('body')).toHaveAttribute('data-held','2');
+  await page.evaluate(()=>window.dispatchEvent(new Event('release-1')));
+  await expect(panel).toHaveAttribute('aria-busy','true');
+  await expect(panel).not.toHaveAttribute('data-illumination','lit');
+  await page.locator('#stage-undo').click();
+  await expect(page.locator('body')).toHaveAttribute('data-held','3');
+  await page.evaluate(()=>window.dispatchEvent(new Event('release-3')));
+  await expect(panel).toHaveAttribute('data-illumination','lit');
+  const fresh=await panel.getAttribute('data-result');
+  await page.evaluate(()=>window.dispatchEvent(new Event('release-2')));
+  expect(await panel.getAttribute('data-result')).toBe(fresh);
+  await expect(panel).toHaveAttribute('data-revision',String((await state(page)).revision));
+});

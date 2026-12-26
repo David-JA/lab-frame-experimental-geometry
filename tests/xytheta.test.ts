@@ -72,7 +72,8 @@ it('preserves annotations and refuses to guess the meaning of unrecognised notes
   c.devices.devices.find(x=>x.id==='xy')!.description='保留 XY 原注';
   const saved=previewSwap(load_scene(c)).after;
   for(const d of [saved,previewSwap(load_scene(saved)).after]){
-    expect(d.assembly.description).toContain('现场备注 A');
+    expect(d.assembly.description).toContain('【换件前备注，需复核】现场备注 A');
+    expect(d.assembly.description?.match(/换件前备注/g)).toHaveLength(1);
     expect(d.assembly.description).toContain('待复测');
     expect(d.assembly.description).toContain('pivot');
     expect(d.devices.devices.find(x=>x.id==='theta')!.description).toContain('现场备注 B');
@@ -142,6 +143,9 @@ it('uses the recorded height budget and requires explicit recentering',()=>{
   scene.set_joint_value('z_stage.z',188);
   expect(scene.get_sample_point('sample','center').position[1]).toBeCloseTo(1380,8);
   expect(illumination(scene,scene.save_state().diffraction!,4).status).toBe('lit');
+  expect(session.canUndo).toBe(false);
+  session.preview();session.apply();
+  expect(scene.get_sample_point('sample','center').position[1]).toBeCloseTo(1368,8);
 });
 
 it('an edit reverted by hand or an identical snapshot reload invalidates the transaction',()=>{
@@ -176,4 +180,30 @@ it('loads the earlier simulated description and blocks a conflicting slide annot
   expect(back.after.assembly.description).not.toContain('132');
   c.devices.devices.find(d=>d.id==='xy')!.description='一体台总高 132 mm';
   expect(()=>previewSwap(load_scene(c))).toThrow('滑台说明');
+});
+
+it('refuses changed lift registration and joint bindings even in loadable v1 scenes',()=>{
+  const wrong=config();frame(wrong,'Z0').mount.quaternion_xyzw=[0,0,0,1];
+  const shifted=config();frame(shifted,'Z0').mount.position_mm[1]+=1;
+  const crossed=config(),slide=frame(crossed,'P2').motion;
+  if(slide.kind!=='xy_translation')throw Error('fixture');
+  slide.joints.reverse();
+  for(const c of [wrong,shifted,crossed]){
+    const scene=load_scene(c),before=scene.save_state();
+    expect(()=>previewSwap(scene)).toThrow('无法确认');
+    expect(scene.save_state()).toEqual(before);
+  }
+});
+
+it('keeps stale measurements and alignment claims out of the new description',()=>{
+  for(const note of ['本体厚度 70 mm，已实测。','当前已对中，保持原读数即可。']){
+    for(const source of ['theta','xy','assembly']){
+      const c=config();
+      const part=source==='assembly'?c.assembly:c.devices.devices.find(d=>d.id===source)!;
+      part.description+=note;
+      const scene=load_scene(c),before=scene.save_state();
+      expect(()=>previewSwap(scene)).toThrow('已保留原配置');
+      expect(scene.save_state()).toEqual(before);
+    }
+  }
 });

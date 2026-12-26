@@ -38,6 +38,7 @@
 按[终端使用说明](./cli.md)在仓库根目录构建 CLI。使用新的输出目录。第一步生成常规场景并查询几何。
 
 ```sh
+npm run build:cli
 node build-cli/labgeo.mjs create examples/cli/xytheta-lab.json --out run/xytheta/base
 node build-cli/labgeo.mjs inspect run/xytheta/base/scene.json examples/cli/query.json
 ```
@@ -50,7 +51,7 @@ node build-cli/labgeo.mjs edit run/xytheta/simulated.json examples/cli/xytheta-z
 node build-cli/labgeo.mjs inspect run/xytheta/manual/scene.json examples/cli/query.json
 ```
 
-核对三次 `inspect` 的 `summary.active.center_mm`、`beam_offset_mm` 和 `illumination.status`。中心 Y 依次是 1380、1392、1380 mm，受照状态为 `lit → outside → lit`。终端的偏移是距离，带方向的 X、Y 分量看网页。最后一份文件可以重新载入网页。上述读数只适用于本例，不用于控制实机。
+核对三次 `inspect` 的 `summary.active.center_mm`、`summary.active.beam_offset_mm` 和 `summary.active.illumination.status`。中心 Y 依次是 1380、1392、1380 mm，受照状态为 `lit → outside → lit`。终端的偏移是距离，带方向的 X、Y 分量看网页。最后一份文件可以重新载入网页。上述读数只适用于本例，不用于控制实机。
 
 ## 第二件实物还缺什么
 

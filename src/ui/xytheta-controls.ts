@@ -1,5 +1,5 @@
 import type {Scene,SceneConfig} from '../core';
-import {stackHeight,stageName,SwapSession} from '../xytheta';
+import {swapPlan,stageName,SwapSession} from '../xytheta';
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 const mm=(n:number,signed=false)=>{
@@ -46,12 +46,12 @@ export function xyThetaControls(scene:Scene,pause:()=>void,commit:(action:()=>vo
   undo.onclick=()=>{if(commit(()=>session.undo()))open.focus()};
   function refresh(c:SceneConfig){
     if(!panel.isConnected)return;
-    const height=stackHeight(c);
+    const {from:height,reason}=swapPlan(c);
     el('stage-height').textContent=height?stageName(height):'安装条件待核';
-    open.disabled=!height;
+    open.disabled=!!reason;
     undo.hidden=!session.canUndo;
-    message.hidden=!!height&&!session.canUndo;
-    if(!message.hidden)message.textContent=height?'已保留读数，请复核束心。再次编辑将结束撤销。':'仅支持常规 XYθ 装配，请核对基准、轴向和下游连接。';
+    message.hidden=!reason&&!session.canUndo;
+    if(!message.hidden)message.textContent=reason??'已保留读数，请复核束心。再次编辑将结束撤销。';
   }
   return {panel,refresh};
 }

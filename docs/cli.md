@@ -14,6 +14,8 @@ node build-cli/labgeo.mjs edit run/base/scene.json examples/cli/candidate.json -
 python examples/cli/inspect_scene.py run/fit/scene.json
 ```
 
+[XYθ 装样案例](./xytheta.md#用终端核对换件前后)演示生成常规场景，在网页换件，再用终端检查样品位置和受照状态。
+
 [平板](../examples/cli/plate.json)使用实验室高度和四月参照，薄边沿样品 Y。[圆柱](../examples/cli/cylinder.json)用独立名义面板验证偏心束心。两个示例都是合成条件。近似面板只支持沿 LAB +Z 的束，输入束线上参考点到板的正距离、原始像素束心、尺寸和像素间距。示例中的 1200 mm 起于 z = 50 mm，受照重心到板约 1250 mm。面板有效面、支架位置和受照距离分别看 `active.panel`、`support_lab_mm` 和 `source_normal_distance_mm`。
 
 `create` 的 `preset` 可选 lab 或 synthetic。后者保留无衍射参数的旧场景。指定 `panel` 时从机械装配建板。修改前用 `inspect` 查设备 ID、坐标系、关节和单位。可选[查询文件](../examples/cli/query.json)的各项独立，变换从 from 到 to，矩阵按行存储、左乘列向量。direct 是晶向，reciprocal 是晶面法向。

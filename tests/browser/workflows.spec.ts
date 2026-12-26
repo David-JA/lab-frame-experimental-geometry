@@ -155,6 +155,9 @@ test('Numerical controls remain available without a WebGL context',async({page})
   await page.goto('http://127.0.0.1:4173/');
   await expect(page.locator('#viewport')).toContainText('无法初始化 WebGL');
   await expect(page.locator('#camera-macro')).toBeDisabled();
+  await page.locator('#stage-open').click();await page.locator('#stage-apply').click();
+  await expect(page.locator('#beam-offset')).toContainText('Y 12 mm');
+  await page.locator('#stage-undo').click();
   await joint(page,'xy.x',3);
   await expect(page.locator('#beam-offset')).toContainText('X 3 mm');
   await expect(page.locator('#key-theta')).toHaveText('3 mm');

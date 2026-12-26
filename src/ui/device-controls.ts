@@ -37,7 +37,7 @@ export class DeviceControls {
   #selectedId='';#onSelect?: (id:string)=>void;#title:HTMLElement;
   #motion:SingleAxisMotion;#motionViews:(()=>void)[]=[];
   #visibility=()=>{if(document.hidden)this.pauseMotion('页面已进入后台，已暂停。');};
-  constructor(private scene:Scene,private host:HTMLElement,private edit:(action:()=>void,input?:HTMLInputElement)=>boolean,options:{selectedId?:string;onSelect?:(id:string)=>void;motionEdit?:(action:()=>void)=>boolean;onMotionChange?:(running:boolean)=>void}={}){
+  constructor(private scene:Scene,private host:HTMLElement,private edit:(action:()=>void,input?:HTMLInputElement)=>boolean,options:{selectedId?:string;xyThetaControls?:HTMLElement;onSelect?:(id:string)=>void;motionEdit?:(action:()=>void)=>boolean;onMotionChange?:(running:boolean)=>void}={}){
     const oldOpen=new Map(Array.from(host.querySelectorAll<HTMLDetailsElement>('details')).map(el=>[el.id,el.open]));
     const oldExpanded=new Map(Array.from(host.querySelectorAll<HTMLButtonElement>('.device-tree-row')).map(el=>[el.dataset.device!,el.getAttribute('aria-expanded')]));
     this.#onSelect=options.onSelect;host.replaceChildren();
@@ -177,6 +177,10 @@ export class DeviceControls {
         this.#refresh.push(()=>{const axis=scene.get_axis(d.id);baseInfo.textContent='XY 固定基座 · θ 中心 · LAB ('+xyz(point(scene.get_frame_transform('LAB',axis.frame).matrix,axis.point_mm))+') mm';});
       }
       const motion=detail('motion-'+d.id,bank?'下游三机位 · mm':members.length>1?'一体台运动 · θ / X / Y':'运动调整'+(f.motion.kind==='fixed'?' · 随上级装置移动':''),body,true,'parameter-block');
+      if(d.id==='theta'&&d.type==='theta'&&members.length>1&&options.xyThetaControls){
+        motion.append(options.xyThetaControls);
+        options.xyThetaControls.hidden=false;
+      }
       const axes:ControlAxis[]=[];
       if(d.elevation){
         const e=d.elevation;

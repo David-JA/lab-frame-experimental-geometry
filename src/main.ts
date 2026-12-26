@@ -8,6 +8,7 @@ import { withPreviewModel, withSampleShape } from './diffraction/presets';
 import { samplePreset, samplePresets, samplePresetShape, sampleShapeText } from './diffraction/sample-models';
 import type { DiagnosticPreset } from './viewer/view-policy';
 import { CameraControls } from './ui/camera-controls';
+import { xyThetaControls } from './ui/xytheta-controls';
 import './style.css';
 
 const byId=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
@@ -55,7 +56,7 @@ function applyDiffractionConfig(create:()=>SceneConfig,rebuild=false):boolean{
 function buildControls(){
   const c=scene.save_state();
   const selectedId=deviceControls?.selectedId;deviceControls?.dispose();
-  deviceControls=new DeviceControls(scene,byId('devices'),change,{selectedId,onSelect:()=>render(),motionEdit:action=>change(action,undefined,true),onMotionChange:running=>diffractionPanel?.update(running)});byId('display').replaceChildren();
+  deviceControls=new DeviceControls(scene,byId('devices'),change,{selectedId,xyThetaControls:stage.panel,onSelect:()=>render(),motionEdit:action=>change(action,undefined,true),onMotionChange:running=>diffractionPanel?.update(running)});byId('display').replaceChildren();
   for(const [key,label]of [['frames','装置坐标（含实验室）'],['crystal','晶体坐标 X/Y/Z'],['lattice','晶格方向 [100]/[010]/[001]']] as const){
     const el=document.createElement('label');el.className='check';const input=document.createElement('input');input.type='checkbox';input.checked=c.experiment_state.display[key];input.setAttribute('aria-label',label);
     input.addEventListener('change',()=>change(()=>{const next=scene.save_state();next.experiment_state.display[key]=input.checked;scene.restore_state(next);}));
@@ -95,7 +96,7 @@ function render(){
   const descriptions:Record<DiagnosticPreset,string>={crystal:'晶体坐标：三条相互垂直的 X/Y/Z 轴。箭头长度仅供示意。',lattice:'晶格方向：[100]/[010]/[001] 不一定相互垂直，箭头长度不代表晶格常数。',devices:'实验室与当前装置的坐标；φ/θ 表示转轴。',all:'全部图层叠加，适合逐项核对；日常观察建议只看一类。'};
   const enabled=diagnosticPreset==='all'?Object.values(c.experiment_state.display).some(Boolean):c.experiment_state.display[diagnosticPreset==='devices'?'frames':diagnosticPreset];
   byId('diagnostic-explanation').textContent=descriptions[diagnosticPreset]+(enabled?'':' 此类图层已在配置中关闭，可在“图层设置”中开启。');
-  deviceControls.refresh();
+  deviceControls.refresh();stage.refresh(c);
   byId('inheritance').textContent=c.assembly.frames.map(f=>f.parent+' → '+f.id+' · '+f.motion.kind).concat(c.devices.devices.filter(d=>d.crystal).map(d=>d.output_frame+' → '+d.crystal!.frame+' · R_SC'),'LAB → Beam').join('\n');
   byId('selected-caption').textContent='当前：'+byId('selected-device-name').textContent;
   byId('model-identity').textContent=(c.assembly.description?'粗测与示意配置':c.devices.devices.some(d=>d.provenance==='synthetic')?'合成配置':'来源配置')+' · 未实物标定';
@@ -166,9 +167,11 @@ byId('compare').onclick=()=>{
   try{const r=scene.revision;byId('comparison').textContent=JSON.stringify(scene.compare_states(scene.save_state(),JSON.parse(editor.value)),null,2);status('比较完成，场景保持 revision '+r);}
   catch(error){fail(error);}
 };
-function replaceScene(config:SceneConfig){
-  scene.restore_state(config);diffractionPanel?.resetPreviewSession();buildControls();
+function rebuildScene(action:()=>void){
+  action();diffractionPanel?.resetPreviewSession();buildControls();
 }
+function replaceScene(config:SceneConfig){rebuildScene(()=>scene.restore_state(config))}
+const stage=xyThetaControls(scene,()=>deviceControls.pauseMotion('预览换件，已暂停。'),action=>change(()=>rebuildScene(action)));
 byId('restore').onclick=()=>change(()=>replaceScene(JSON.parse(editor.value)));
 byId('apply-file').textContent='载入所选文件';
 byId('apply-file').onclick=()=>{if(pendingFileText!==undefined)change(()=>replaceScene(JSON.parse(pendingFileText!)));};

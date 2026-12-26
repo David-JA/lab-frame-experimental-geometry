@@ -94,6 +94,28 @@
     </section>
     <aside id="diffraction-panel" hidden></aside>
   </main>
+  <section id="xytheta-controls" aria-label="一体台换件" hidden>
+    <strong id="stage-height"></strong>
+    <button id="stage-open" aria-haspopup="dialog">预览换件</button>
+    <button id="stage-undo" hidden>撤销换件</button>
+    <p id="stage-note" role="status" hidden></p>
+  </section>
+  <dialog id="stage-preview" aria-labelledby="stage-title">
+    <h2 id="stage-title">XYθ 一体台换件预览</h2>
+    <p id="stage-choice"></p>
+    <p>电机读数保持不变。下表为 LAB 坐标（mm）。</p>
+    <table>
+      <thead><tr><th>样品中心</th><th>当前</th><th>换件后</th><th>变化量</th></tr></thead>
+      <tbody id="stage-center"></tbody>
+    </table>
+    <table>
+      <thead><tr><th>目标点</th><th>当前</th><th>换件后</th><th>变化量</th></tr></thead>
+      <tbody id="stage-target"></tbody>
+    </table>
+    <div class="stage-beam">换件后样品中心相对束心的偏移<strong id="stage-offset"></strong></div>
+    <p>不会自动对中。应用后请复核光束与样品的位置。安装接口、行程和干涉仍需现场确认。</p>
+    <div class="stage-actions"><button id="stage-cancel" autofocus>取消</button><button id="stage-apply">应用</button></div>
+  </dialog>
   <dialog id="workspace-drawer" class="workspace-drawer" aria-labelledby="drawer-title">
   <div class="drawer-heading">
   <h2 id="drawer-title">配置与显示</h2><button id="close-drawer" aria-label="关闭工具抽屉">关闭</button></div>

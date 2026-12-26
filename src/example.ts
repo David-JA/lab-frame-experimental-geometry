@@ -22,10 +22,15 @@ export function lab_height_config():SceneConfig {
   return load_scene(c).save_state();
 }
 
+export const labStageNotes={
+  assembly:'实验室高度配置，待复测：台面基础高度670 mm、额外升高0–100 mm，450×450 mm方柱；六轴含转接板350 mm，XYθ总高120 mm。默认台面额外升高18 mm、六轴Y取+20.5 mm。样品底面贴合XY滑台，默认样品中心与1380 mm固定光束对中。装样位置、XYθ内部拆分、pivot与支杆为示意。',
+  theta:'θ圆台直径130 mm；上方固定方底座100×100 mm、移动XY滑台80×80 mm，总高120 mm（不含样品/夹具）。θ70 mm、底座20 mm、滑台30 mm及侧伸电机外壳均为示意；底座随θ旋转但不随XY平移。',
+} as const;
+
 /** Mechanical height preset before any beamline panel calibration is applied. */
 export function labAssembly():SceneConfig {
   const c=example_config(),device=(id:string)=>c.devices.devices.find(d=>d.id===id)!,frame=(id:string)=>c.assembly.frames.find(f=>f.id===id)!;
-  c.assembly.description='实验室高度配置，待复测：台面基础高度670 mm、额外升高0–100 mm，450×450 mm方柱；六轴含转接板350 mm，XYθ总高120 mm。默认台面额外升高18 mm、六轴Y取+20.5 mm。样品底面贴合XY滑台，默认样品中心与1380 mm固定光束对中。装样位置、XYθ内部拆分、pivot与支杆为示意。';
+  c.assembly.description=labStageNotes.assembly;
   const rotary=device('rotary');rotary.visual.size_mm=[450,670,450];rotary.visual.offset_mm=[0,-365,0];
   rotary.elevation={base_mount_y_mm:700,travel_mm:100};
   rotary.description='台面最低离地670 mm，额外可升约100 mm，最高770 mm；升高带动上方装配，光束与探测器固定。';
@@ -41,7 +46,7 @@ export function labAssembly():SceneConfig {
   theta.visual.motor_size_mm=[60,42,40];
   xy.visual.size_mm=[80,80,xyMovingHeight];xy.visual.offset_mm=[0,0,-xyMovingHeight/2];xy.visual.color='#D5DADD';
   xy.visual.fixed_base_size_mm=[100,100,xyBaseHeight];xy.visual.motor_size_mm=[40,55,20];
-  theta.description='θ圆台直径130 mm；上方固定方底座100×100 mm、移动XY滑台80×80 mm，总高120 mm（不含样品/夹具）。θ70 mm、底座20 mm、滑台30 mm及侧伸电机外壳均为示意；底座随θ旋转但不随XY平移。';
+  theta.description=labStageNotes.theta;
   xy.description='100 mm方底座固定在θ中心；80 mm上层随X/Y平移，底座电机随θ旋转、不随XY平移。分层厚度和电机尺寸为示意。';
   hexDevice.description='外形参考 PI H-840.x2x。零位本体高 320 mm，上下各加 15 mm 转接板后总高 350 mm。H1 在上盘中心。支杆端点取自模型轴线与盘面的交点。接头、转接板边长和安装朝向为示意，不能据此判断行程或干涉。';
   frame('H1').mount.position_mm=[0,295.9,0];

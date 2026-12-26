@@ -15,6 +15,7 @@
 | [终端入口](../src/cli/main.ts) · [命令与样例](./cli.md) · [复算](./validation/headless/README.md) | 独立构建 Node CLI，复用场景、前向积分与查看器。版本化请求、私有帧与公开观测分开维护，浏览器只在截图时加载 |
 | [src/core](../src/core/index.ts) | 场景加载、刚体运动、晶体方向及状态查询；不依赖 Three.js、DOM 或 WebGL |
 | [src/example.ts](../src/example.ts) | 在原合成示例基础上生成默认实验室高度配置 |
+| [XYθ 换件](../src/xytheta.ts) · [预览与撤销](../src/ui/xytheta-controls.ts) | 常规装配用 v1 快照预演总高改变。仅移动 P0 安装高度并同步 θ 外观与说明，保留关节和 pivot。见[单晶装样案例](./xytheta.md)与[验收记录](./archive/20261226_xytheta_swap_spec.md#合并前验收) |
 | [导轨读数和行程](../src/core/lab-rails.ts) · [控制面板](../src/ui/rail-controls.ts) · [底架与机座](../src/viewer/platforms.ts) | 导轨在同一场景中校验、运动、复位和渲染，见[设计与验收](./archive/20261218_lab_platform_spec.md) |
 | [合成示例](../examples/experimental-setup/) / [Schema](../schema/setup.schema.json) | 设备、装配、实验状态及输入结构 |
 | [页面结构](../index.html) / [相机操作](../src/ui/camera-controls.ts) | 静态工作区、预设切换、LAB 方位与目标深度比例尺 |

@@ -57,6 +57,10 @@ npm run dev
 
 [现场采集与可组合样品台 #7](https://github.com/David-JA/lab-frame-experimental-geometry/issues/7)跟踪设备外形、接口和装配依据。[衍射预览 #3](https://github.com/David-JA/lab-frame-experimental-geometry/issues/3)中的真实实验强度预测仍暂缓。
 
+### 后续计划
+
+优先建立[单晶实验案例库 #9](https://github.com/David-JA/lab-frame-experimental-geometry/issues/9)，再补齐 [CLI 换件预演 #10](https://github.com/David-JA/lab-frame-experimental-geometry/issues/10)，随后研究[换件后的对中辅助 #11](https://github.com/David-JA/lab-frame-experimental-geometry/issues/11)。更多设备的接入条件见[维护待办](./docs/project_memory.md#维护待办)。
+
 ## 文档导航
 
 | 文档 | 用途 |

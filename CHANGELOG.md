@@ -2,7 +2,9 @@
 
 此处记录影响操作、结果解读和配置兼容性的变化。在线版本以 [Pages 部署记录](https://github.com/David-JA/lab-frame-experimental-geometry/actions/workflows/pages.yml)为准。
 
-## 未发布
+## 2026-12-26 · 已发布到 GitHub Pages
+
+[功能提交 `a268bdd`](https://github.com/David-JA/lab-frame-experimental-geometry/commit/a268bdd6f141bc88f15b6340b703dc8b204eed60) · [Pages 部署记录](https://github.com/David-JA/lab-frame-experimental-geometry/actions/runs/51944969452) · [线上核验](./docs/archive/20261226_xytheta_swap_spec.md#发布核验)
 
 ### 2026-12-26 XYθ 一体台换件
 
@@ -11,6 +13,8 @@
 ### 2026-12-26 可选设备外观
 
 - 新增[显示层接口与发布检查](./docs/cad-display.md)，覆盖空闲加载、按需切换、共用支杆几何和失败回退。公开网页及终端截图继续使用自建示意模型，场景格式和计算保持不变。
+
+## 此前版本
 
 ### 2026-12-20 平板探测器和固定支架
 

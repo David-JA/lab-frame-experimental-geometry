@@ -1,6 +1,6 @@
 # 单晶实验装配 · XYθ 一体台换件预演
 
-2026-12-26 · [本地 Merge Ready](#合并前验收) · 正式代码基线 `5629671` · [现场采集 #7](https://github.com/David-JA/lab-frame-experimental-geometry/issues/7)
+2026-12-26 · [已发布到 Pages](#发布核验) · [合并前验收](#合并前验收) · 换件开发基线 `5629671` · [现场采集 #7](https://github.com/David-JA/lab-frame-experimental-geometry/issues/7)
 
 ## 要解决的问题
 
@@ -34,7 +34,7 @@
 
 ## 合并前验收
 
-公共外观接口 `5629671` 经 Astra 与 Neon 复核后快进合入本地 `main`。公开版本保留自建示意外观，细节资产继续由本机独立仓库管理。换件功能在独立分支实现，沿用 v1 格式与现有运动学。未发布到线上。
+公共外观接口 `5629671` 经 Astra 与 Neon 复核后快进合入本地 `main`。公开版本保留自建示意外观，细节资产继续由本机独立仓库管理。换件功能在独立分支实现，沿用 v1 格式与现有运动学。
 
 - 设计先提交为 `425c319`。对照 [v1 装配文件](../../examples/experimental-setup/assembly.json)与 [Scene 变换](../../src/core/scene.ts)，确认 P0 固定，P1 局部中心保持不变。`05f7179` 补入此约束、说明保护和组合姿态验收。
 - Astra 直接检查 `ef43ddb` 的实现与 `2249bf8` 的案例，在合法 v1 中复现 Z0 转向、XY 反绑和旧备注沿用。Neon 审阅实际代码差异、相关装配摘录及测试，指出说明冲突应提前禁用，并要求检查计算在途的场景切换。两位复核修订 `6de518f` 后均无剩余阻断项。运行和画面核验由本地完成。
@@ -51,3 +51,11 @@ npm run test:e2e -- tests/browser/xytheta.spec.ts tests/browser/workflows.spec.t
 ```
 
 现有记录支持[常规搭建案例](../xytheta.md)，仅用 132 mm 模拟几何变化。仍需补同一姿态下的独立总高、备件尺寸、接合面及装样定位。[现场采集 #7](https://github.com/David-JA/lab-frame-experimental-geometry/issues/7)继续跟踪这些缺项。
+
+## 发布核验
+
+2026-12-26，[功能提交 `a268bdd`](https://github.com/David-JA/lab-frame-experimental-geometry/commit/a268bdd6f141bc88f15b6340b703dc8b204eed60) 已进入 `main`。[Pages 部署记录](https://github.com/David-JA/lab-frame-experimental-geometry/actions/runs/51944969452)显示构建和部署均成功。本次发布包含网页换件和公共外观接口，公开站点继续使用自建示意模型。
+
+在[在线工作台](https://david-ja.github.io/lab-frame-experimental-geometry/)恢复实验室高度配置，用默认小圆柱预览并应用 132 mm 模拟件，再立即撤销。中心 Y 依次为 1380、1392、1380 mm，衍射预览中的反射数依次为 32、0、32。这里只核对这个预设下的变化。第三步是撤销，与[手动调低 Z 的演示](../xytheta.md#先复现再调整)分开验证。
+
+线上主脚本、样式和预览 Worker 与本次本地生产构建的 SHA-256 一致，入口 HTML 统一换行后相同。本次检查打开了六轴台近景，未观察到私有模型请求。

@@ -10,6 +10,7 @@ import { detectorPlatform,railStructure,samplePlatform,type PoseRails } from './
 import { SceneLabels, type SceneLabel, type LabelRole } from './scene-labels';
 import { viewPolicy, type ViewerCallbacks, type CameraPreset, type ViewerView } from './view-policy';
 import { Linkages } from './linkages';
+import type {ViewerAppearance} from './cad/appearance';
 import { matchesH840 } from '../h840';
 import { h840Plate, h840Port } from './h840';
 import { markWindow, panelEdge } from './panel-cradle';
@@ -48,6 +49,13 @@ export class GeometryViewer {
   #settingCamera=false;
   #annotationUnit=1;
   #mechanics=new Linkages();
+  #appearance?:ViewerAppearance;
+  installAppearance<A extends ViewerAppearance>(create:(redraw:()=>void)=>A){
+    this.#appearance?.dispose();
+    const appearance=this.#appearance=create(()=>this.#invalidate());
+    if(this.#config)appearance.bind(this.#config,this.#bodies,this.#mechanics);
+    return appearance;
+  }
   #railPoses:PoseRails[]=[];
   #labels:SceneLabels;#labelEntries:SceneLabel[]=[];
   #observer:ResizeObserver;
@@ -104,7 +112,13 @@ export class GeometryViewer {
         this.#annotationUnit=unit;
         this.update(this.#geometry);
       }
-      this.renderer.render(this.scene,this.camera);
+      try{this.renderer.render(this.scene,this.camera);}
+      catch(error){
+        if(this.#appearance?.state!=='ready')throw error;
+        console.warn('CAD display unavailable, retrying with procedural geometry',error);
+        this.#appearance.fallback();
+        this.renderer.render(this.scene,this.camera);
+      }
       this.#draws++;
       this.renderer.domElement.dataset.draws=String(this.#draws);
       this.#labels.render(this.camera);
@@ -294,6 +308,7 @@ export class GeometryViewer {
     this.#fitCamera(sphere.center,Math.max(sphere.radius,2),approach);
   }
   focus_hexapod(){
+    this.#appearance?.request();
     const devices=this.#config?.devices.devices.filter(d=>d.type==='hexapod')??[];
     const device=devices.find(d=>d.id===this.#policy?.selected?.id)??devices[0];
     if(!device){this.focus_apparatus();return;}
@@ -513,6 +528,7 @@ export class GeometryViewer {
   }
   #rebuild(c:SceneConfig,p?:DiffractionSettings){
     this.#railPoses=[];
+    this.#appearance?.unbind();
     this.#clear(this.#mechanics);this.#mechanics.build(c,this.#brush);
     this.#clear(this.#root);this.#groups.clear();this.#axes.clear();this.#bodies=[];this.#activePanels=[];this.#feet=[];this.#config=c;
     const root=new THREE.Group();root.name='LAB';this.#root.add(root);this.#groups.set('LAB',root);
@@ -530,6 +546,7 @@ export class GeometryViewer {
       if(!crystalFrames.has(id)){const axes=new THREE.AxesHelper(id==='LAB'?180:35);axes.setColors(...colors.xyz as [number,number,number]);(axes.material as THREE.LineBasicMaterial).toneMapped=false;g.add(axes);this.#axes.set(id,axes);}
     }
     c.devices.devices.forEach(d=>this.#body(d,d.id===p?.sample_id?p.sample_shape:undefined));
+    this.#appearance?.bind(c,this.#bodies,this.#mechanics);
   }
   #line(a:Vec3,b:Vec3,color:number,radius=1.5){
     const delta=vector(b).sub(vector(a)),length=delta.length();
@@ -658,6 +675,7 @@ export class GeometryViewer {
     });
     const coaxial=(a:typeof axes[number],b:typeof axes[number])=>vector(a.v).cross(vector(b.v)).length()<1e-8&&vector(a.p).sub(vector(b.p)).cross(vector(b.v)).length()<1e-6;
     this.#rodError=this.#mechanics.pose(geometry,c);
+    this.#appearance?.pose();
     this.#crystalOriginError=0;
     let primaryTargetTip:THREE.Vector3|undefined;
     for(const d of c.devices.devices){
@@ -745,6 +763,7 @@ export class GeometryViewer {
   }
   dispose(){
     this.#disposed=true;
+    this.#appearance?.dispose();
     if(this.#frame!==undefined)window.cancelAnimationFrame(this.#frame);
     this.#observer.disconnect();
     const canvas=this.renderer.domElement;

@@ -43,6 +43,8 @@ npm run dev
 
 开发服务绑定本机，通常为 <http://127.0.0.1:5173/>。场景配置和图像计算在浏览器内完成，公式排版按需从 jsDelivr 加载 KaTeX。测试、构建与 Pages 发布方式见[维护说明](./docs/project_memory.md#验证和发布入口)。
 
+公开版使用自建示意模型，不需要厂商 CAD 文件。维护者可查阅[可选设备外观与发布检查](./docs/cad-display.md)。
+
 ## 终端与脚本
 
 在服务器运行 `npm run build:cli` 后，可从终端创建和修改场景、逐帧模拟固定角窗、导出公开观测包，画出 ψ₀ 下的三套坐标轴和衍射图。以上步骤无需浏览器。用网页载入同一份场景复查装夹，或选装无头浏览器导出三维视口。见[命令行说明与 Python 示例](./docs/cli.md)和[验收记录](./docs/validation/headless/README.md)。

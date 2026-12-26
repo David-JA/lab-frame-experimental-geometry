@@ -5,3 +5,16 @@ build-cli/
 artifacts/
 playwright-report/
 test-results/
+/output/playwright/
+/.playwright-cli/
+
+# Keep local CAD source and converted geometry out of all branches.
+*.[sS][tT][eE][pP]
+*.[sS][tT][pP]
+*.[bB][rR][eE][pP]
+*.[gG][lL][bB]
+*.[gG][lL][tT][fF]
+*.[sS][tT][lL]
+*.[gG][zZ]
+*.[zZ][iI][pP]
+*.bundle

@@ -80,6 +80,11 @@ export class Linkages extends THREE.Group {
   private rods:(Link|TelescopicLink)[]=[];
   private scissors:Link[]=[];
   readonly pickable:THREE.Mesh[]=[];
+  telescopic(index:number){
+    const link=this.rods[index];
+    if(!(link instanceof TelescopicLink))throw Error('Expected an H-840 display linkage');
+    return link;
+  }
   build(c:SceneConfig,brush:THREE.Texture){
     this.rods=[];this.scissors=[];this.pickable.length=0;
     const detailed=new Set(c.devices.devices.filter(d=>matchesH840(d,c)));

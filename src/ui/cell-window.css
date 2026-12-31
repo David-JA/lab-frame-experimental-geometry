@@ -62,3 +62,21 @@
   #cell-window.large #cell-list{max-height:300px}
   #cell-window.large{width:100%}
 }
+
+#cell-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-top:7px}
+#cell-filters button{color:#9eafbf;display:flex;align-items:center;justify-content:center;gap:6px;padding:3px}
+#cell-filters button:is([data-family=low],[data-family=high]){grid-column:span 2;--ink:#91dcd5}
+#cell-filters button:not([data-family=low])::before{
+  content:"";width:7px;height:7px;border-radius:50%;border:1px solid var(--ink)
+}
+#cell-filters button[aria-pressed=true]::before{background:var(--ink)}
+#cell-filters button[aria-pressed=true]{
+  color:var(--ink);border-color:color-mix(in srgb,var(--ink) 54%,#162a3b);
+  background:color-mix(in srgb,var(--ink) 10%,#102030)
+}
+#cell-filters button[aria-pressed=mixed]{color:#d8edee;border-style:dashed}
+#cell-filters button:hover{border-color:var(--ink);background:#254251;color:white}
+#cell-window:has(#cell-contrast:not([hidden])) #cell-list{min-height:124px;margin-top:6px}
+#cell-window:has(#cell-contrast:not([hidden])) #cell-list:empty::after{
+  content:"当前筛选下没有亮面";display:block;padding:14px 0;color:#acc3d4;text-align:center
+}

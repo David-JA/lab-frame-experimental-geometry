@@ -1,9 +1,10 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { atoms, edges, opacity, sections, type CellPose, type PlaneGroup } from './cell-geometry';
+import { atoms, edges, opacity, sections, type CellPose, type Family, type PlaneGroup } from './cell-geometry';
 import type { Vec3 } from '../core';
 
-const palette=['#49e4ca','#ff9ab4','#91baff','#d8adff'];
-export function ink(i:number){return palette[i%palette.length];}
+export const familyInk:Record<Family,string>={
+  '111':'#49e4ca','200':'#83bbff','220':'#ffae64','311':'#d0a0ff',high:'#d4dce5'
+};
 const svgNS='http://www.w3.org/2000/svg';
 function shape(tag:string,attrs:Record<string,number|string>,text?:string){
   const node=document.createElementNS(svgNS,tag);
@@ -46,7 +47,7 @@ export function projectCell(root:SVGSVGElement,pose:CellPose,eye:Quaternion,grou
   }
   const anchors:Vector3[]=[];
   groups.forEach((group,index)=>{
-    const rank=all.indexOf(group),color=ink(rank);
+    const rank=all.indexOf(group),color=familyInk[group.family];
     const polygons=sections(group.hkl).map(layer=>layer.map(point));
     for(const poly of polygons){
       const node=shape('polygon',{points:poly.map(p=>p.x+','+p.y).join(' '),fill:color,stroke:color,

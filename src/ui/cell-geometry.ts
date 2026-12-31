@@ -14,7 +14,16 @@ export function cellPose(scene:Scene,c:SceneConfig,p?:DiffractionSettings){
   };
 }
 export type CellPose=NonNullable<ReturnType<typeof cellPose>>;
-export type PlaneGroup={id:string;hkl:Vec3;keys:string[];gray:number};
+export const lowFamilies=['111','200','220','311'] as const;
+export type Family=typeof lowFamilies[number]|'high';
+
+// Apply cubic permutations and sign changes only to the filter key. Keep
+// diffraction orders and individual signed peaks intact for labels and tracking.
+export function familyOf(hkl:Vec3):Family{
+  const sorted=hkl.map(Math.abs).sort((a,b)=>b-a);
+  return lowFamilies.find(id=>sorted.every((v,i)=>v===Number(id[i])))??'high';
+}
+export type PlaneGroup={id:string;hkl:Vec3;family:Family;keys:string[];gray:number};
 export const indices=(key:string)=>key.split(',').map(Number) as Vec3;
 export function planeId(key:string){
   const hkl=indices(key);
@@ -27,9 +36,13 @@ export function brightPlanes(peaks:Map<string,number>,range:GrayRange,threshold=
     const gray=displayGray(peak,range.upper,threshold,range.lower);
     if(gray<HKL_LABEL_MIN_GRAY)continue;
     const id=planeId(key);
-    const g=groups.get(id)??{id,hkl:indices(id),keys:[] as string[],gray:0};
+    let g=groups.get(id);
+    if(!g){
+      const hkl=indices(id);
+      g={id,hkl,family:familyOf(hkl),keys:[],gray:0};
+      groups.set(id,g);
+    }
     g.keys.push(key);g.gray=Math.max(g.gray,gray);
-    groups.set(id,g);
   }
   return [...groups.values()].sort((a,b)=>b.gray-a.gray||a.id.localeCompare(b.id));
 }

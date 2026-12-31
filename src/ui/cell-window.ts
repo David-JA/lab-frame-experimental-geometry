@@ -1,6 +1,6 @@
 import { Euler, Matrix4, Quaternion } from 'three';
-import { planeId, type CellPose, type PlaneGroup } from './cell-geometry';
-import { ink, projectCell } from './cell-projection';
+import { familyOf, indices, lowFamilies, planeId, type CellPose, type Family, type PlaneGroup } from './cell-geometry';
+import { familyInk, projectCell } from './cell-projection';
 
 export interface CellFrame {
   pose:CellPose;
@@ -15,10 +15,50 @@ const label=(key:string)=>'('+key.replaceAll(',',' ').replaceAll('-','−')+')';
 const get=(id:string)=>document.getElementById('cell-'+id)!;
 const button=(id:string)=>get(id) as HTMLButtonElement;
 
+// View preferences survive scene updates and never enter a diffraction request.
+class FamilyFilters {
+  private enabled=new Set<Family>(lowFamilies);
+  private controls=new Map<Family|'low',HTMLButtonElement>();
+
+  constructor(host:HTMLElement,changed:()=>void){
+    for(const id of [...lowFamilies,'low','high'] as const){
+      const b=document.createElement('button');
+      b.type='button';b.dataset.family=id;
+      if(id!=='low')b.style.setProperty('--ink',familyInk[id]);
+      b.onclick=()=>{
+        const targets=id==='low'?lowFamilies:[id];
+        const clear=targets.every(f=>this.enabled.has(f));
+        for(const f of targets){
+          if(clear)this.enabled.delete(f);else this.enabled.add(f);
+        }
+        this.refresh();changed();
+      };
+      this.controls.set(id,b);host.append(b);
+    }
+    this.refresh();
+  }
+  includes(family:Family){return this.enabled.has(family);}
+  private refresh(){
+    const count=lowFamilies.filter(f=>this.enabled.has(f)).length;
+    for(const [id,b] of this.controls){
+      const on=id==='low'?count===lowFamilies.length:this.enabled.has(id);
+      const mixed=id==='low'&&count>0&&!on;
+      b.setAttribute('aria-pressed',mixed?'mixed':String(on));
+      if(id==='low'||id==='high'){
+        const name=id==='low'?'低指数':'高指数';
+        b.textContent=name+(mixed?' '+count+'/4':'')+' · '+(on?'全否':'全选');
+        b.title=id==='low'?'切换上方四族，部分选中时补全':'切换其余所有晶面族';
+      }else b.textContent='{'+id+'}';
+    }
+  }
+}
+
 export class CellWindow {
   private root=get('window');
   private chart=this.root.querySelector<SVGSVGElement>('#cell-chart')!;
   private list=get('list');
+  private filters=new FamilyFilters(get('filters'),()=>{this.hover=undefined;this.paint();});
+  private filtered:PlaneGroup[]=[];
   private camera=new Quaternion();
   private free?:Quaternion;
   private live?:CellPose;
@@ -130,13 +170,13 @@ export class CellWindow {
     this.hover=focus;this.paint();
   }
   private visible(focus?:Focus){
-    return focus&&this.frame?.groups.find(g=>g.id===focus.id&&(!focus.key||g.keys.includes(focus.key)));
+    return focus&&this.filtered.find(g=>g.id===focus.id&&(!focus.key||g.keys.includes(focus.key)));
   }
   private displayed:PlaneGroup[]=[];
   private project(){
     const pose=this.frame?.pose??this.live;
     if(this.root.hidden||!pose)return;
-    projectCell(this.chart,pose,this.free??this.camera,this.displayed,this.frame?.groups??[]);
+    projectCell(this.chart,pose,this.free??this.camera,this.displayed,this.filtered);
     this.emphasize();
   }
   private emphasize(){
@@ -163,7 +203,9 @@ export class CellWindow {
     button('contrast').hidden=!frame;
     button('contrast').disabled=!frame?.fixed&&!frame?.canFix;
     button('contrast').textContent=frame?.fixed?'恢复自动':'固定全板';
-    const groups=frame?.groups??[],pinned=this.visible(this.tracked),hot=this.visible(this.hover);
+    get('filters').hidden=!pose;
+    this.filtered=frame?.groups.filter(g=>this.filters.includes(g.family))??[];
+    const groups=this.filtered,pinned=this.visible(this.tracked),hot=this.visible(this.hover);
     const shown=groups.slice(0,4);
     for(const extra of [pinned,hot]){
       if(extra&&!shown.includes(extra)){
@@ -176,7 +218,11 @@ export class CellWindow {
     get('notice').textContent=!pose?'请选择启用 FCC 的立方晶体':!frame?this.notice:
       mode+'全板'+(frame.fixed?'固定':'自动')+' · '+(groups.length>4||this.solo?'显示 '+this.displayed.length+' / ':'')+groups.length+' 组亮面';
     get('tracking').hidden=!this.tracked;
-    if(this.tracked)get('target').textContent='跟踪 '+(this.tracked.key?'':'±')+label(this.tracked.key??this.tracked.id)+(pinned?'':frame?' · 暂暗':' · 挂起');
+    if(this.tracked){
+      const enabled=this.filters.includes(familyOf(indices(this.tracked.id)));
+      const status=!enabled?' · 已筛除':!frame?' · 挂起':!pinned?' · 暂暗':'';
+      get('target').textContent='跟踪 '+(this.tracked.key?'':'±')+label(this.tracked.key??this.tracked.id)+status;
+    }
     button('solo').setAttribute('aria-pressed',String(this.solo));
     button('solo').textContent=this.solo?'查看全部':'只看所选';
     const listKey=JSON.stringify(groups.map(g=>g.keys));
@@ -184,7 +230,7 @@ export class CellWindow {
       this.listKey=listKey;
       const rows=groups.map((group,index)=>{
         const row=document.createElement('div');row.dataset.plane=group.id;
-        row.style.setProperty('--ink',ink(index));
+        row.style.setProperty('--ink',familyInk[group.family]);
         const item=(text:string,key?:string)=>{
           const b=document.createElement('button');b.textContent=text;b.dataset.plane=group.id;
           if(key)b.dataset.key=key;

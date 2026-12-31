@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { load_scene } from '../src/core';
 import { example_config } from '../src/example';
 import { effectiveDiffraction } from '../src/diffraction/model';
-import { cellPose, atoms, brightPlanes, edges, opacity, sections } from '../src/ui/cell-geometry';
+import { cellPose, atoms, brightPlanes, edges, familyOf, opacity, sections } from '../src/ui/cell-geometry';
 
 test('FCC sites and integer interior cuts preserve order and exclude boundary contacts',()=>{
   expect(new Set(atoms.map(p=>p.join())).size).toBe(14);
@@ -40,4 +40,16 @@ test('a rotated crystal inherits tilt and stage motion, independently of the tar
   expect(pose.matrix[0]).toBeCloseTo(0,10);
   expect(cellPose(scene,c,{...p,reflection_model:'primitive'})).toBeUndefined();
   expect(cellPose(scene,c,undefined)).toBeUndefined();
+});
+
+test('cubic family filters preserve orders and keep distinct planes in a family',()=>{
+  expect(familyOf([-1,1,-1])).toBe('111');
+  expect(familyOf([0,0,-2])).toBe('200');
+  expect(familyOf([2,0,-2])).toBe('220');
+  expect(familyOf([-1,3,1])).toBe('311');
+  expect(familyOf([2,2,2])).toBe('high');
+  expect(familyOf([0,-4,0])).toBe('high');
+  expect(familyOf([11,1,1])).toBe('high');
+  const groups=brightPlanes(new Map([['0,0,2',48],['0,0,-2',63],['2,0,0',32]]),{lower:0,upper:255});
+  expect(groups.map(g=>[g.family,g.id,g.keys.length])).toEqual([['200','0,0,2',2],['200','2,0,0',1]]);
 });

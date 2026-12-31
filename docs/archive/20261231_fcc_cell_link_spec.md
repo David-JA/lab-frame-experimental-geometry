@@ -48,3 +48,15 @@ npm test -- --run --maxWorkers=1
 npm run build
 npm run test:e2e -- cell.spec.ts workflows.spec.ts diffraction.spec.ts --grep "device sidebar|FCC pairs|sampled orientation|Initial view shows|DP09: mobile|LAB preset paints" --timeout=120000
 ```
+
+## 晶面族筛选与合并前复核
+
+在两轮本机试用后，使用者确认效果。第二轮 `adf75d0` 的[六个筛选按钮](../usage.md#观察晶胞与亮面)控制晶胞和图例。{111}、{200}、{220}、{311} 各自使用固定颜色，默认开启，其他族默认关闭。按选中族过滤后显示最亮四组。关闭某族不改变右图计算或跟踪身份。
+
+Neon 只读评审两轮实现，在 `54629c9` 给出 PASS 和三项非阻断建议。`8819df3` 已处理并通过同一评审者的增量复核。全局图还原、等待重算时暂停固定全板，显示编辑保留计算失败或保护位提示。关闭预览时，跟踪项优先提示挂起。
+
+Windows 本地在 `54629c9` 运行全仓单元测试，221 项通过，2 项可选基准跳过。修订后在 `8819df3` 通过类型检查、Pages 子路径构建、公开产物检查和下列 5 项串行 Edge 回归。新增用例控制请求返回时间并注入失败，验证显示操作不会重试物理计算。未运行完整浏览器套件。
+
+```sh
+npm run test:e2e -- cell.spec.ts workflows.spec.ts --grep "cell.spec|Panel shield" --global-timeout=350000
+```

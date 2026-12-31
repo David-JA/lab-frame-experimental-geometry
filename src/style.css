@@ -27,6 +27,17 @@ p{margin:7px 0;line-height:1.7;color:var(--muted)}
 .badge::before,#status::before{content:"";display:inline-block;width:6px;height:6px;background:#d99227;border-radius:50%}
 #status::before{background:#008d77;vertical-align:middle;margin-right:7px}#status.error::before{background:currentColor}
 .workbench{display:grid;grid-template-columns:270px minmax(0,1fr);flex:1;min-height:0;overflow:hidden}
+#toggle-devices{display:grid;place-items:center;padding:6px;min-height:32px;color:var(--accent)}
+#toggle-devices[aria-expanded=false] path:last-child{transform:rotate(180deg);transform-origin:12.5px 10px}
+#pause-hidden-motion{background:#fff4d5;color:#874c00;border-color:#dbad64;min-height:32px;font-size:13px}
+.workbench:has(>.left[hidden]){grid-template-columns:minmax(0,1fr)}
+@media(min-width:1101px){
+  .workbench.diffraction-open:has(>.left[hidden]){grid-template-columns:minmax(0,1fr) minmax(330px,420px)}
+}
+@media(min-width:721px) and (max-width:1100px){
+  .workbench:has(>.left[hidden]) .diffraction-panel{grid-column:1}
+}
+@media(min-width:721px) and (max-width:960px){.app-header{flex-wrap:wrap}}
 .left{padding:14px;overflow:auto;border-right:1px solid var(--line);background:#f7f9fb;min-width:0}
 h2{font-size:14px;margin:0 0 12px;font-weight:650;color:#303b43}h3{font-size:14px;margin:20px 0 10px;font-weight:650}
 .panel-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}.panel-heading h2{margin:0}

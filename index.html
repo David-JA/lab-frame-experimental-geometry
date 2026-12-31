@@ -11,6 +11,9 @@
 <div id="app">
   <header class="app-header">
     <div class="app-title">
+      <button id="toggle-devices" aria-controls="device-panel" aria-expanded="true" aria-label="收起装置栏" title="收起装置栏">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1.5" y="2" width="17" height="16" rx="2"/><path d="M7 2v16"/><path d="m14 7-3 3 3 3"/></svg>
+      </button>
       <svg class="mark" viewBox="0 0 40 40" aria-hidden="true">
         <path fill="#12313d" d="M20 0 37.3 10v20L20 40 2.7 30V10Z"/>
         <path d="m9 14 11-6 11 6v12l-11 6-11-6zM9 14l11 6 11-6M20 20v12" stroke="#59d6c7" stroke-width="1.6" fill="none"/>
@@ -27,7 +30,7 @@
     </div>
   </header>
   <main class="workbench">
-    <aside class="left" aria-label="装置与参数">
+    <aside id="device-panel" class="left" aria-label="装置与参数">
       <div class="panel-heading">
         <h2>装置</h2>
         <div class="fold-actions">
@@ -39,6 +42,7 @@
     </aside>
     <section class="viewport-wrap" aria-label="三维观察工作区">
       <div class="settings-row">
+        <button id="pause-hidden-motion" hidden>暂停运动</button>
         <div id="sample-model-controls" class="sample-model-controls" hidden>
           <label><span id="sample-model-name">样品模型</span><select id="sample-model"></select></label>
           <button id="edit-sample-model" type="button">编辑尺寸</button>

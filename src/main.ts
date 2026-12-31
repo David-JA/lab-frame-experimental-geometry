@@ -21,6 +21,17 @@ let deviceControls:DeviceControls,diagnosticView=false;
 let diagnosticPreset:DiagnosticPreset='crystal';
 let diffractionPanel:DiffractionPanel|undefined;
 const cameraControls=new CameraControls();
+const sidebar=byId('device-panel'),sidebarToggle=byId('toggle-devices'),pauseHidden=byId('pause-hidden-motion');
+let sidebarScroll=0;
+sidebarToggle.onclick=()=>{
+  if(!sidebar.hidden)sidebarScroll=sidebar.scrollTop;
+  sidebar.hidden=!sidebar.hidden;
+  if(!sidebar.hidden)sidebar.scrollTop=sidebarScroll;
+  sidebarToggle.setAttribute('aria-expanded',String(!sidebar.hidden));
+  sidebarToggle.ariaLabel=sidebarToggle.title=sidebar.hidden?'展开装置栏':'收起装置栏';
+  pauseHidden.hidden=!sidebar.hidden||!deviceControls.motionRunning;
+};
+pauseHidden.onclick=()=>deviceControls.pauseMotion();
 try{viewer=new GeometryViewer(byId('viewport'),{onCamera:cameraControls.update,onSelect:id=>deviceControls?.select(id),onInspectCoincident:position=>showCoincident(position)});}catch(error){
   const host=byId('viewport');
   host.classList.add('unavailable');
@@ -56,7 +67,7 @@ function applyDiffractionConfig(create:()=>SceneConfig,rebuild=false):boolean{
 function buildControls(){
   const c=scene.save_state();
   const selectedId=deviceControls?.selectedId;deviceControls?.dispose();
-  deviceControls=new DeviceControls(scene,byId('devices'),change,{selectedId,xyThetaControls:stage.panel,onSelect:()=>render(),motionEdit:action=>change(action,undefined,true),onMotionChange:running=>diffractionPanel?.update(running)});byId('display').replaceChildren();
+  deviceControls=new DeviceControls(scene,byId('devices'),change,{selectedId,xyThetaControls:stage.panel,onSelect:()=>render(),motionEdit:action=>change(action,undefined,true),onMotionChange:running=>{pauseHidden.hidden=!sidebar.hidden||!running;diffractionPanel?.update(running);}});byId('display').replaceChildren();
   for(const [key,label]of [['frames','装置坐标（含实验室）'],['crystal','晶体坐标 X/Y/Z'],['lattice','晶格方向 [100]/[010]/[001]']] as const){
     const el=document.createElement('label');el.className='check';const input=document.createElement('input');input.type='checkbox';input.checked=c.experiment_state.display[key];input.setAttribute('aria-label',label);
     input.addEventListener('change',()=>change(()=>{const next=scene.save_state();next.experiment_state.display[key]=input.checked;scene.restore_state(next);}));

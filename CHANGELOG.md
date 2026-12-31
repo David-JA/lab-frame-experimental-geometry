@@ -2,6 +2,10 @@
 
 此处记录影响操作、结果解读和配置兼容性的变化。在线版本以 [Pages 部署记录](https://github.com/David-JA/lab-frame-experimental-geometry/actions/workflows/pages.yml)为准。
 
+## 2026-12-31 · 装置栏与 FCC 晶胞联动
+
+左上角可收起装置栏（`bea34f6`）。三维区右下新增[晶胞窗口](./docs/usage.md#观察晶胞与亮面)（`3c2dc5f`），可同步查看当前晶体方向和衍射信号。正负反射共用一组亮面，分别标注指数。晶胞沿用全板灰度，局部观察区可独立调整。[设计和本地验收](./docs/archive/20261231_fcc_cell_link_spec.md#评审与本地验收)
+
 ## 2026-12-26 · 已发布到 GitHub Pages
 
 [功能提交 `a268bdd`](https://github.com/David-JA/lab-frame-experimental-geometry/commit/a268bdd6f141bc88f15b6340b703dc8b204eed60) · [Pages 部署记录](https://github.com/David-JA/lab-frame-experimental-geometry/actions/runs/51944969452) · [线上核验](./docs/archive/20261226_xytheta_swap_spec.md#发布核验)

@@ -34,6 +34,7 @@
 | [衍射计算](../src/diffraction/model.ts) / [三维积分](../src/diffraction/forward.ts) / [姿态序列入口](../src/diffraction/frames.ts) / [面板](../src/ui/diffraction-panel.ts) | 同一 Scene 的受照重心、倒易反射、原始像素积分与预览；四月适配仍由 `presets.ts` 持有 |
 | [全板细化](../src/diffraction/progressive.ts) / [区域积分](../src/diffraction/region.ts) / [后台任务](../src/diffraction/preview-worker.ts) | 从快照得到带分组、误差与完成状态的预览数据 |
 | [观察区](../src/ui/diffraction-viewport.ts) / [区域图层](../src/ui/detector-region.ts) / [任务队列](../src/ui/preview-queue.ts) | 同一画布上的缩放、锁定、失效与按需精算 |
+| [晶胞截面](../src/ui/cell-geometry.ts) / [晶胞投影](../src/ui/cell-projection.ts) / [显示与跟踪](../src/ui/cell-window.ts) | 由全板采样姿态和每项 HKL 的峰值驱动，详见[操作说明](./usage.md#观察晶胞与亮面) |
 | [灰度统计](../src/ui/contrast.ts) / [范围条](../src/ui/contrast-bar.ts) / [显示映射](../src/ui/diffraction-visibility.ts) | 自动范围、直方图、手动范围和 HKL 可见性 |
 
 网页入口用 `withPreviewModel` 为 `lab_height_config()` 提供三维高斯预设；`example_config()` 保留原合成基线，可通过 `?example=synthetic` 或配置抽屉恢复。两者共用加载、校验与完整 snapshot 格式，不维护第二套计算引擎。
@@ -95,6 +96,8 @@ snapshot 保存设备、装配、关节、样品和原有三个 display 开关�
 默认探测器的参考显示格为 8×8 个原始像素。1072² 栅格按相同面积换算亮度时乘 4，积分和保留原值。自由放大的区域使用全板灰度和阈值除以参考格像素数，绘制时按单元实际覆盖的板内像素数求平均。锁定区默认单独统计每像素信号，若全板已固定则继承其等效范围。锁定区手动或自动覆盖按模型在会话中保留，解锁恢复全板标尺。范围拖动按动画帧合并，松手提交，显示参数通过不暂停电机的路径应用。[灰度验证](./validation/gaussian-preview/README.md#自动灰度与手动范围)
 
 衍射核心用 `1/λ`、Å⁻¹，不含 `2π`。发射重心由机械 S 系的有限照明体积分得到，R_SC 只转晶格。三维按同一 S 系绘制活动样品，束截面取当前 `beam_size_mm`，照明近景默认隐藏标记，勾选“坐标与方向”可查看诊断标记。直射参考始终投影固定光束中心线。预览和三维共用 D frame；四月 PONI/work/raw 转换仅在预设适配时做一次。默认实验室场景采用四月参照，旧合成场景保持原装配。运动中自动高斯全局图最多每 200 ms 提交一次，其余路径每秒采样，暂停或到达限位后即使 revision 未变也补最终姿态。改变物理参数时更新积分，单纯调节显示可复用结果。关闭取消任务。调度复用单轴控制器的显式运行状态通知，不按静止防抖；晶格候选与机械照明分别缓存。运动采样不代表曝光积分，可能错过短暂反射。
+
+晶胞窗口从活动样品的 C → LAB 旋转和主视图相机方向生成正交投影，子窗中心不随台面平移。衍射打开时，派发全板请求前保存晶体变换，结果通过会话校验后一起显示。亮面使用全板每个反射独立的等效峰值和灰度门槛。局部锁定区与全板的标尺可不同，晶胞按钮只改全板。整体反号共用截面，信号分开计，透明度取较亮项。默认显示前四组，图例保留所有过门槛的指数。跟踪身份与当前是否有信号分开。子窗、侧栏折叠、子窗相机与跟踪均不写快照。见[截面与姿态测试](../tests/cell.test.ts)、[浏览器交互与延迟采样测试](../tests/browser/cell.spec.ts)。
 
 自动 HKL 标签按各反射自身的显示峰值筛选，沿用图像灰度映射和 16/255 的显示门槛，不借用重叠反射亮度。手选可保留定位，关闭 HKL 会隐藏全部标注。列表和积分强度不随可见性筛选。
 

@@ -14,6 +14,7 @@
 | [终端实验几何工作台](./20261214_headless_workbench_spec.md) | 场景编辑、扫描、公开观测和三维截图通过[合并前复核](../validation/headless/README.md#合并前复核)，登记本地 Merge Ready。 |
 | [大样品台与下游三机位平台](./20261218_lab_platform_spec.md) | 两套横轨、三座独立换距和升降、平板读数关联、升降遮罩和装置近景通过[合并前验收](./20261218_lab_platform_spec.md#合并前验收)，登记本地 Merge Ready。 |
 | [XYθ 一体台换件预演](./20261226_xytheta_swap_spec.md) | 120 mm 常规示意与 132 mm 仅作模拟的换件比较、撤销、保存和终端复核通过[合并前验收](./20261226_xytheta_swap_spec.md#合并前验收)。2026-12-26 完成 [Pages 发布核验](./20261226_xytheta_swap_spec.md#发布核验)。 |
+| [收起装置栏与联动 FCC 晶胞](./20261231_fcc_cell_link_spec.md) | 装置栏独立收放、亮面与正负反射标注、运动采样同步完成[本地验收](./20261231_fcc_cell_link_spec.md#评审与本地验收)。 |
 
 归档前的 `discuss/` 地址保留导航。当前操作见[使用说明](../usage.md)，实现和验证入口见[项目维护记忆](../project_memory.md)。Merge Ready 记录合并准备状态，线上版本以 [Pages 部署记录](https://github.com/David-JA/lab-frame-experimental-geometry/actions/workflows/pages.yml)为准。
 

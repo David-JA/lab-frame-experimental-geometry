@@ -6,6 +6,8 @@
 
 左上角可收起装置栏（`bea34f6`）。三维区右下新增[晶胞窗口](./docs/usage.md#观察晶胞与亮面)（`3c2dc5f`），可同步查看当前晶体方向和衍射信号。正负反射共用一组亮面，分别标注指数。晶胞沿用全板灰度，局部观察区可独立调整。[设计和本地验收](./docs/archive/20261231_fcc_cell_link_spec.md#评审与本地验收)
 
+晶胞增加六个[晶面族筛选按钮](./docs/usage.md#观察晶胞与亮面)（`adf75d0`）。{111}、{200}、{220}、{311} 默认开启，按族固定配色。高指数默认关闭。筛选保留右侧全部信号和已跟踪的指数。
+
 ## 2026-12-26 · 已发布到 GitHub Pages
 
 [功能提交 `a268bdd`](https://github.com/David-JA/lab-frame-experimental-geometry/commit/a268bdd6f141bc88f15b6340b703dc8b204eed60) · [Pages 部署记录](https://github.com/David-JA/lab-frame-experimental-geometry/actions/runs/51944969452) · [线上核验](./docs/archive/20261226_xytheta_swap_spec.md#发布核验)

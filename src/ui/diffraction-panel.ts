@@ -1,3 +1,5 @@
+import { brightPlanes, cellPose, type CellPose } from './cell-geometry';
+import { CellWindow } from './cell-window';
 import type { Scene } from '../core/scene';
 import type { DiffractionSettings, IntensityModel, SceneConfig, Vec3 } from '../core/types';
 import { lattice, inverseTranspose, mat3Vector, norm } from '../core/math';
@@ -45,6 +47,8 @@ export class DiffractionPanel {
   #modes=new Map<Mode,{diameter:number;model:IntensityModel}>();
   #view:DiffractionViewport;#region:DetectorRegion;#moving=false;#deferredMotion=false;
   #bar:ContrastBar;
+  readonly cell:CellWindow;
+  #sampledPose?:CellPose;
   #boardRange:GrayRange={lower:0,upper:1};
   constructor(private host:HTMLElement,private entry:HTMLButtonElement,private getScene:()=>Scene,private apply:(next:SceneConfig)=>boolean,private applyDisplay:(next:SceneConfig)=>boolean){
     this.#refresh=new PreviewRefresh(()=>this.getScene().revision,()=>this.refresh());
@@ -104,6 +108,14 @@ ${contrastMarkup}</section></div>
       if(!dragging&&this.#deferredMotion&&this.#open)this.#refresh.setOpen(true);
       else this.#region.changed();
     });
+    this.cell=new CellWindow(key=>this.selectSpot(key,false),keys=>{
+      for(const hit of this.#view.board.querySelectorAll<SVGElement>('.diffraction-hit'))
+        hit.classList.toggle('cell-linked',keys.includes(hit.dataset.hkl!));
+    },fixed=>this.setBoardContrast(fixed?this.#boardRange:undefined));
+    this.#view.board.addEventListener('pointermove',e=>{
+      if(!e.buttons)this.cell.hoverSpot((e.target as SVGElement).closest<SVGElement>('.diffraction-hit')?.dataset.hkl);
+    });
+    this.#view.board.addEventListener('pointerleave',()=>this.cell.hoverSpot());
     this.#region=new DetectorRegion(host,this.#view,this.#queue,()=>this.draw(),formatIntegrationFailure);
     this.el('lock').onclick=()=>this.#view.toggleLock(this.#result?.spots.find(s=>s.hkl.join(',')===this.#selected));
     this.el('expand').onclick=()=>this.expand(!this.#expanded);
@@ -198,6 +210,9 @@ ${contrastMarkup}</section></div>
       if(im)this.#region.setScale(im.kind,range);
       this.draw();return;
     }
+    this.setBoardContrast(range);
+  }
+  private setBoardContrast(range?:GrayRange){
     this.edit(c=>{
       const im=c.diffraction!.intensity_model!;
       if(range){im.gray_min=range.lower;im.gray_max=range.upper;}
@@ -242,13 +257,14 @@ ${contrastMarkup}</section></div>
   }
   resetPreviewSession(){
     this.expand(false,false);this.invalidate();this.#view.reset();
-    this.#selected='';this.#modes.clear();
+    this.#selected='';this.#modes.clear();this.cell.reset();
     this.#bar.stop();this.#region.resetScale();
   }
   setOpen(open:boolean){
     this.#open=open;this.host.hidden=!open;this.entry.setAttribute('aria-expanded',String(open));document.querySelector('.workbench')!.classList.toggle('diffraction-open',open);
     if(open)this.#formKey='';
     else{this.#bar.stop();this.#view.cancelDrag();this.expand(false,false);this.invalidate();}
+    if(!open)this.cell.publish(undefined,'打开衍射预览，查看亮面');
     this.#refresh.setOpen(open);
     if(open)this.el('close').focus();else this.entry.focus();
   }
@@ -274,6 +290,7 @@ ${contrastMarkup}</section></div>
       if(this.#view.lock)this.draw();
     }
     this.#moving=moving;
+    if(moving)this.cell.moving();
     if(this.#open&&this.#activeScene!==this.getScene()){
       this.resetPreviewSession();this.#refresh.setOpen(true);
     }
@@ -299,6 +316,7 @@ ${contrastMarkup}</section></div>
     if(rails?.panel_shield==='lowered'&&detectorSupport(c,p.detector_id)?.device.id===rails.support_id){
       this.expand(false,false);this.invalidate();this.#view.panel('',[1,1]);this.draw();
       this.el('plot-tools').hidden=true;this.el<HTMLButtonElement>('fit-gray').disabled=true;
+      this.cell.publish(undefined,'保护位 · 已暂停');
       this.el('grid').textContent='保护位';
       this.message('平板遮罩已放下，预览暂停。请在探测器支撑架中选择“升起工作”。');return;
     }
@@ -314,6 +332,8 @@ ${contrastMarkup}</section></div>
       }
       return;
     }
+    // Capture before dispatch. The mutable scene may advance while the worker runs.
+    const pose=cellPose(scene,c,p);
     const center=scene.get_sample_point(p.sample_id,'center').position,beam=c.assembly.beam.point_mm;
     const info=`样品中心相对束线（LAB）：X 横向 ${numberText(center[0]-beam[0])} mm，Y 高度 ${numberText(center[1]-beam[1])} mm。样品模型：${sampleShapeText(p.sample_shape)}。`;
     if(progressive){
@@ -338,6 +358,7 @@ ${contrastMarkup}</section></div>
         this.el<HTMLButtonElement>('fit-gray').disabled=this.#pending||this.#moving;
         if(!this.#pending)this.#region.sync(this.snapshot(),false,this.#moving);
         if(!('preview' in reply)){if(!this.#pending)this.failed('error' in reply?reply.error:'全板响应无效');return;}
+        this.#sampledPose=pose;
         this.#result=reply.preview;this.#raster=reply.raster;
         this.#result.revision=detail==='motion'?revision:scene.revision;
         this.#sampleInfo=info;this.draw();
@@ -353,12 +374,14 @@ ${contrastMarkup}</section></div>
         const pixels=downsample(result.images.map(i=>i.tile),result.panel.pixels,grid,(_,v)=>peaks.push(v));
         this.#raster={grid,peaks,pixels};
       }
+      this.#sampledPose=pose;
       this.#result=result;this.#sampleInfo=info;this.draw();
     }catch(error){this.failed(String(error instanceof Error?error.message:error));}
   }
   private failed(message:string){
     // Retain the failed key. A display edit must not retry physics.
     this.#result=undefined;this.#raster=undefined;this.draw();
+    this.cell.publish(undefined,'全板计算失败');
     this.el('grid').textContent='无法生成预览';this.message(message,true);
   }
   private refreshFields(c:SceneConfig,p?:DiffractionSettings,force=false){
@@ -519,6 +542,7 @@ ${contrastMarkup}</section></div>
     this.host.dataset.result=JSON.stringify({revision:-1,spots:[]});this.host.dataset.spotCount='0';this.host.dataset.illumination='unavailable';
     this.el('normal-distance').textContent=r?.source_normal_distance_mm!==undefined?numberText(r.source_normal_distance_mm,8):'—';
     if(!r){
+      this.cell.publish(undefined,this.#open?'等待全板采样':'打开衍射预览，查看亮面');
       delete this.host.dataset.previewGrid;delete this.host.dataset.computeMs;delete this.host.dataset.labels;
       this.#region.paint();if(p?.intensity_model)this.annotate(select,p);return;
     }
@@ -544,7 +568,13 @@ ${contrastMarkup}</section></div>
     }
     this.#region.paint();
     this.el('light-info').textContent=this.#sampleInfo;
+    if(this.cell.selected)this.#selected=this.cell.selected;
     const {labels,dimLabels}=this.annotate(select,p,tilePeaks);
+    if(this.#sampledPose&&r.integration_status==='resolved'&&r.illumination.status==='lit'&&raster&&r.images){
+      this.cell.publish({pose:this.#sampledPose,revision:r.revision,motion:this.#moving,
+        fixed:origin==='固定',canFix:!this.#moving&&!this.#pending&&!!raster.stats?.peak,
+        groups:brightPlanes(tilePeaks,this.#boardRange,p?.intensity_model?.display_threshold)});
+    }else this.cell.publish(undefined,r.illumination.status==='outside'?'光束未照到样品':'全板信号未解析');
     const light=r.illumination;this.host.dataset.spotCount=String(r.spots.length);this.host.dataset.illumination=light.status;this.host.dataset.computeMs=String(r.duration_ms);
     this.host.dataset.labels=JSON.stringify({minimum_gray:HKL_LABEL_MIN_GRAY,hidden_by_brightness:dimLabels,drawn:labels});
     const annotation=p?.show_hkl&&!this.#region.geometry?`${dimLabels?`；${dimLabels} 个HKL低于标注亮度下限，列表保留`:''}${r.spots.length-dimLabels-labels>0?`；${r.spots.length-dimLabels-labels} 个标签因避让/版面未展开`:''}`:'';
@@ -572,6 +602,10 @@ ${contrastMarkup}</section></div>
       partial_sum:r.integration_status==='resolved'?null:rawSum,preview_sum:previewSum,gray_min:lower,gray_max:gray,spots:r.spots.map(s=>({hkl:s.hkl,u:s.u,v:s.v})),images:r.images.filter(i=>i.pixel_sum>0||i.status==='unresolved').map(i=>({hkl:i.hkl,pixel_sum:i.pixel_sum,sampling_stride:i.sampling_stride,sphere_integral:i.sphere_integral,tail_bound:i.tail_bound,estimated_quadrature_error:i.estimated_quadrature_error,status:i.status,reason:i.reason}))});}
     else{delete this.host.dataset.integration;delete this.host.dataset.rawSum;delete this.host.dataset.previewSum;}
   }
-  private selectSpot(key:string){this.#selected=key;this.draw();}
+  private selectSpot(key:string,track=true){
+    this.#selected=key;
+    if(track)this.cell.track(key);
+    this.draw();
+  }
   dispose(){this.invalidate();this.#bar.stop();this.#view.dispose();this.#refresh.dispose();}
 }

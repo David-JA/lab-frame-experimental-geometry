@@ -70,6 +70,7 @@
         </div>
         <span id="selected-caption" class="selected-caption"></span>
       </div>
+      <div class="scene-area">
       <div id="viewport">
         <div class="beam-legend" hidden><i></i>入射束 +Z <span id="beam-size"></span></div>
         <div id="isolation"></div>
@@ -82,6 +83,32 @@
         <div class="scale" title="透视相机目标点所在深度，平行于画面的近似比例">
           <span></span><i></i>
         </div>
+      </div>
+      <button id="cell-open" aria-expanded="false" aria-controls="cell-window">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 1 8 4.5v9L10 19l-8-4.5v-9ZM2 5.5l8 4.6 8-4.6M10 10v9"/></svg>晶胞
+      </button>
+      <section id="cell-window" aria-label="FCC 晶胞" hidden>
+        <div class="cell-head">
+          <strong>FCC 晶胞</strong><span id="cell-size"></span>
+          <button id="cell-large" aria-pressed="false">放大</button><button id="cell-close">收起</button>
+        </div>
+        <div class="cell-content">
+          <svg id="cell-chart" viewBox="0 0 376 230" role="img" aria-label="FCC 晶胞、晶面和晶向，拖动可独立旋转">
+            <defs><radialGradient id="cell-silver" cx=".3" cy=".24" r=".78">
+              <stop stop-color="#fff"/><stop offset=".45" stop-color="#d1e7fa"/><stop offset=".85" stop-color="#7798b8"/><stop offset="1" stop-color="#416481"/>
+            </radialGradient></defs>
+            <g id="cell-scene"></g>
+            <text x="42" y="19" fill="#ffbd52">入射束</text>
+          </svg>
+          <div class="cell-info">
+            <div class="cell-actions"><button id="cell-camera" title="拖动晶胞可独立旋转，点击切换跟随">跟随主视角</button>
+              <span id="cell-notice"></span><button id="cell-contrast" hidden>固定全板</button>
+            </div>
+            <div id="cell-tracking" hidden><span id="cell-target"></span><button id="cell-solo">只看所选</button><button id="cell-clear">解除</button></div>
+            <div id="cell-list" aria-label="全板亮面和反射指数"></div>
+          </div>
+        </div>
+      </section>
       </div>
       <div class="key-readings" aria-label="关键几何读数">
         <div><span>带轴误差</span><strong id="key-alignment">—</strong></div>

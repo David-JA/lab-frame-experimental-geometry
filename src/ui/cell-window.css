@@ -1,0 +1,64 @@
+#cell-open,#cell-window{
+  position:absolute;z-index:3;right:14px;color:#e8f5ff;border:1px solid #608094;
+  background:#0f2030f7;box-shadow:0 7px 22px #05132155
+}
+#cell-open{bottom:66px;display:flex;align-items:center;gap:6px;font-size:13px}
+#cell-open svg{color:#70e3ce}
+#cell-open:hover{background:#164252}
+#cell-window{
+  bottom:12px;width:min(366px,96%);max-height:calc(100% - 20px);overflow:auto;
+  border-radius:11px;font-size:12px;scrollbar-width:thin;scrollbar-color:#526b7c #142739
+}
+.scene-area:has(#cell-window:not([hidden])) .scale{right:auto;left:100px}
+#cell-window.large{width:min(864px,96%)}
+@media(min-width:721px){
+  .scene-area:has(#cell-window.large:not([hidden])) .scale{left:12px;bottom:auto;top:43px}
+  @container (max-width:630px){
+    .scene-area:has(#cell-window:not([hidden])) .scale{left:10px;bottom:auto;top:36px}
+  }
+}
+#cell-window button{
+  background:transparent;border:1px solid #465d70;color:#d3eaf9;padding:3px 7px;font-size:12px;min-height:27px
+}
+#cell-window button:is(:hover,[aria-pressed=true]){background:#224551;color:#9af6e4;border-color:#4e998f}
+#cell-window button:focus-visible,#cell-open:focus-visible{outline-color:#7af4dd}
+#cell-window button:disabled{opacity:.5;cursor:default}
+.cell-head,.cell-actions,#cell-tracking,#cell-list>div{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.cell-head{background:#172f41;padding:7px 10px;border-bottom:1px solid #344f61;position:sticky;top:0;z-index:1}
+.cell-head strong{font-size:14px}
+#cell-size{color:#b9d5e7;font-variant-numeric:tabular-nums;margin-right:auto}
+#cell-chart{display:block;touch-action:none;user-select:none;width:100%;cursor:grab;background:radial-gradient(ellipse,#264259,#102031 80%)}
+#cell-chart:active{cursor:grabbing}
+#cell-chart text{font:600 13px "Microsoft YaHei","Noto Sans CJK SC",sans-serif;dominant-baseline:central;text-anchor:middle}
+#cell-chart .cell-directions text{paint-order:stroke;stroke:#102031;stroke-width:3}
+#cell-chart :is(line,text,.cell-directions,.cell-atom){pointer-events:none}
+#cell-chart [data-plane]{cursor:pointer}
+#cell-chart polygon.lit{stroke:white;stroke-width:2.3}
+#cell-chart g.lit rect{stroke:white;stroke-width:2}
+#cell-chart g.lit line{stroke-width:2.2}
+.cell-info{padding:7px 9px 9px}
+.cell-actions,#cell-tracking{justify-content:space-between}
+#cell-notice{color:#b8d6e5;flex:1}
+#cell-target{margin-right:auto;color:#ffdb9b}
+#cell-tracking{margin-top:6px}
+#cell-list{max-height:132px;overflow:auto;scrollbar-width:thin}
+#cell-list:not(:empty){margin-top:6px}
+#cell-list>div{border-radius:5px;padding:2px 1px;gap:2px}
+#cell-list>div.lit{background:#ffffff16}
+#cell-list button{border-color:transparent;font:13px Consolas,"Microsoft YaHei",monospace}
+#cell-list button:first-child{font:12px "Microsoft YaHei","Noto Sans CJK SC",sans-serif;color:var(--ink);border-left:3px solid currentColor;margin-right:5px}
+#cell-list button.lit{border-color:var(--ink)}
+.diffraction-hit.cell-linked{stroke:#5cf9dc;stroke-width:2;stroke-dasharray:4 2}
+@container (min-width:690px){
+  #cell-window.large .cell-content{display:grid;grid-template-columns:minmax(0,1fr) 292px;align-items:center}
+  #cell-window.large #cell-list{max-height:202px}
+  #cell-window.large .cell-actions{justify-content:flex-start}
+}
+@media(max-width:720px){
+  #cell-open{bottom:52px}
+  .viewport-wrap:has(#cell-window:not([hidden])){position:relative}
+  .scene-area:has(#cell-window:not([hidden])){flex:auto}
+  #cell-window{position:relative;right:auto;bottom:auto;margin:6px auto;max-height:none}
+  #cell-window.large #cell-list{max-height:300px}
+  #cell-window.large{width:100%}
+}

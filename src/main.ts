@@ -9,7 +9,9 @@ import { samplePreset, samplePresets, samplePresetShape, sampleShapeText } from 
 import type { DiagnosticPreset } from './viewer/view-policy';
 import { CameraControls } from './ui/camera-controls';
 import { xyThetaControls } from './ui/xytheta-controls';
+import { cellPose } from './ui/cell-geometry';
 import './style.css';
+import './ui/cell-window.css';
 
 const byId=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
 const sampleModel=byId<HTMLSelectElement>('sample-model');
@@ -32,7 +34,7 @@ sidebarToggle.onclick=()=>{
   pauseHidden.hidden=!sidebar.hidden||!deviceControls.motionRunning;
 };
 pauseHidden.onclick=()=>deviceControls.pauseMotion();
-try{viewer=new GeometryViewer(byId('viewport'),{onCamera:cameraControls.update,onSelect:id=>deviceControls?.select(id),onInspectCoincident:position=>showCoincident(position)});}catch(error){
+try{viewer=new GeometryViewer(byId('viewport'),{onCamera:(...args)=>{cameraControls.update(...args);diffractionPanel?.cell.view(args[2]);},onSelect:id=>deviceControls?.select(id),onInspectCoincident:position=>showCoincident(position)});}catch(error){
   const host=byId('viewport');
   host.classList.add('unavailable');
   host.append('无法初始化 WebGL，数值查询仍可用。'+String(error));
@@ -102,6 +104,7 @@ function render(){
     if(zFrame.motion.kind==='prismatic')readout.textContent=`Z 升降台 ${fmt(c.experiment_state.joints[zFrame.motion.joint])} mm · 大样品台升高 ${fmt(rise)} mm`;
   }
   viewer?.update(scene,{selectedDeviceId:deviceControls.selectedId,diagnostics:diagnosticView,diagnosticPreset});
+  diffractionPanel?.cell.updateLive(cellPose(scene,c,diffraction));
   diffractionPanel?.update(deviceControls.motionRunning);
   byId('diagnostic-guide').hidden=!diagnosticView;
   const descriptions:Record<DiagnosticPreset,string>={crystal:'晶体坐标：三条相互垂直的 X/Y/Z 轴。箭头长度仅供示意。',lattice:'晶格方向：[100]/[010]/[001] 不一定相互垂直，箭头长度不代表晶格常数。',devices:'实验室与当前装置的坐标；φ/θ 表示转轴。',all:'全部图层叠加，适合逐项核对；日常观察建议只看一类。'};

@@ -311,7 +311,7 @@ ${contrastMarkup}</section></div>
     this.#view.panel(size?p!.detector_id:'',size??[1,1]);
     this.#refresh.intervalMs=progressive?200:1000;
     if(!size)this.expand(false,false);
-    if(!p){this.invalidate();this.draw();typesetMath(this.host);this.message('请在高级区选择一个样品和探测器；缺少设备时无法预览。');return;}
+    if(!p){this.invalidate();this.cell.publish(undefined,'请选择样品和探测器');this.draw();typesetMath(this.host);this.message('请在高级区选择一个样品和探测器；缺少设备时无法预览。');return;}
     const rails=c.assembly.lab_rails;
     if(rails?.panel_shield==='lowered'&&detectorSupport(c,p.detector_id)?.device.id===rails.support_id){
       this.expand(false,false);this.invalidate();this.#view.panel('',[1,1]);this.draw();
@@ -345,8 +345,13 @@ ${contrastMarkup}</section></div>
       this.host.setAttribute('aria-busy','true');
       this.el<HTMLButtonElement>('fit-gray').disabled=true;
       if(detail!=='motion'||!this.#result){
-        if(!samePose){this.#raster=undefined;this.#result=undefined;this.draw();}
-        else{delete this.host.dataset.previewGrid;delete this.host.dataset.integration;}
+        if(!samePose){
+          this.#raster=undefined;this.#result=undefined;
+          this.cell.publish(undefined,'等待全板采样');this.draw();
+        }else{
+          this.cell.pending();
+          delete this.host.dataset.previewGrid;delete this.host.dataset.integration;
+        }
         this.el('grid').textContent=detail==='expanded'?'正在细化全板峰区…':'正在计算全板…';
         this.message('正在计算全板三维高斯衍射图…');
       }
@@ -542,7 +547,7 @@ ${contrastMarkup}</section></div>
     this.host.dataset.result=JSON.stringify({revision:-1,spots:[]});this.host.dataset.spotCount='0';this.host.dataset.illumination='unavailable';
     this.el('normal-distance').textContent=r?.source_normal_distance_mm!==undefined?numberText(r.source_normal_distance_mm,8):'—';
     if(!r){
-      this.cell.publish(undefined,this.#open?'等待全板采样':'打开衍射预览，查看亮面');
+      // Display-only redraws must preserve the reason for an empty board (failure, shield or pending).
       delete this.host.dataset.previewGrid;delete this.host.dataset.computeMs;delete this.host.dataset.labels;
       this.#region.paint();if(p?.intensity_model)this.annotate(select,p);return;
     }

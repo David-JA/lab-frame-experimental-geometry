@@ -206,3 +206,47 @@ test('sampled orientation stays with delayed worker frame and stops at the final
   await page.locator('#dp-model').evaluate((el:HTMLSelectElement)=>{el.value='primitive';el.dispatchEvent(new Event('change'));});
   await expect(cell.locator('.cell-atom')).toHaveCount(0);
 });
+
+test('cell: preserve pending, failed, filtered and suspended states across redraws',async({page})=>{
+  test.setTimeout(120000);
+  await page.addInitScript(()=>{
+    const send=Worker.prototype.postMessage;
+    Worker.prototype.postMessage=function(message){
+      if(message.detail==='still'&&document.body.dataset.hold){
+        document.addEventListener('release-board',()=>send.call(this,message,{}),{once:true});
+      }else if(message.detail&&document.body.dataset.fail){
+        queueMicrotask(()=>this.dispatchEvent(new MessageEvent('message',{data:{error:'test failure'}})));
+      }else send.call(this,message,{});
+    };
+  });
+  await page.goto('http://127.0.0.1:4173/');
+  const fix=page.locator('#cell-contrast'),panel=page.locator('#diffraction-panel');
+  await page.locator('#cell-open').click();
+  await page.locator('#open-diffraction').click();
+  await expect(fix).toBeVisible({timeout:20000});
+  await page.locator('#dp-expand').click();
+  await expect(panel).toHaveAttribute('data-preview-grid','[1072,1072]',{timeout:20000});
+  await page.evaluate(()=>document.body.dataset.hold='yes');
+  await page.locator('#dp-expand').click();
+  await expect(panel).toHaveAttribute('aria-busy','true');
+  await expect(fix).toBeVisible();
+  await expect(fix).toBeDisabled();
+  await page.evaluate(()=>{
+    delete document.body.dataset.hold;
+    document.dispatchEvent(new Event('release-board'));
+  });
+  await expect(fix).toBeEnabled({timeout:20000});
+  await page.locator('#cell-list [data-key="2,0,0"]').click();
+  await page.locator('#cell-filters [data-family="200"]').click();
+  await expect(page.locator('#cell-target')).toContainText('已筛除');
+  await page.locator('#dp-close').click();
+  await expect(page.locator('#cell-target')).toContainText('挂起');
+  await page.evaluate(()=>document.body.dataset.fail='yes');
+  await page.locator('#open-diffraction').click();
+  await expect(page.locator('#cell-notice')).toHaveText('全板计算失败');
+  const requests=await panel.getAttribute('data-requests');
+  await page.locator('#dp-labels').uncheck();
+  await expect(panel).toHaveAttribute('data-requests',requests!);
+  await expect(page.locator('#cell-notice')).toHaveText('全板计算失败');
+  await expect(page.locator('#cell-chart polygon')).toHaveCount(0);
+});

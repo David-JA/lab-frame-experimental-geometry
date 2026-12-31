@@ -140,6 +140,12 @@ export class CellWindow {
     this.live=pose;
     if(!this.frame&&!this.root.hidden)this.paint();
   }
+  pending(){
+    if(this.frame?.canFix){
+      this.frame.canFix=false;
+      this.paint();
+    }
+  }
   moving(){
     if(this.frame&&!this.frame.motion){
       this.frame.motion=true;this.frame.canFix=false;this.paint();
@@ -220,7 +226,7 @@ export class CellWindow {
     get('tracking').hidden=!this.tracked;
     if(this.tracked){
       const enabled=this.filters.includes(familyOf(indices(this.tracked.id)));
-      const status=!enabled?' · 已筛除':!frame?' · 挂起':!pinned?' · 暂暗':'';
+      const status=!frame?' · 挂起':!enabled?' · 已筛除':!pinned?' · 暂暗':'';
       get('target').textContent='跟踪 '+(this.tracked.key?'':'±')+label(this.tracked.key??this.tracked.id)+status;
     }
     button('solo').setAttribute('aria-pressed',String(this.solo));
